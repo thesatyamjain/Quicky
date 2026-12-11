@@ -25,6 +25,7 @@ class DownloadService : Service() {
     private var stateJob: Job? = null
     private var wakeLock: PowerManager.WakeLock? = null
     private var wifiLock: WifiManager.WifiLock? = null
+    private var notificationStartedAtMs: Long = 0L
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val repository = QuickyApplication.instance.downloadRepository
@@ -47,6 +48,9 @@ class DownloadService : Service() {
         }
 
         createNotificationChannel()
+        if (notificationStartedAtMs == 0L) {
+            notificationStartedAtMs = System.currentTimeMillis()
+        }
 
         val initialNotification = buildStateNotification(repository.uiState.value, 0L)
 
@@ -76,6 +80,7 @@ class DownloadService : Service() {
                     }
                     Status.COMPLETED -> {
                         lastStatus = Status.COMPLETED
+                        notificationStartedAtMs = 0L
                         releaseLocks()
                         notificationManager?.notify(notificationId, buildStateNotification(state, 0L))
                         stopForeground(STOP_FOREGROUND_DETACH)
@@ -88,6 +93,7 @@ class DownloadService : Service() {
                     }
                     Status.ERROR -> {
                         lastStatus = Status.ERROR
+                        notificationStartedAtMs = 0L
                         releaseLocks()
                         notificationManager?.notify(notificationId, buildStateNotification(state, 0L))
                         stopForeground(STOP_FOREGROUND_DETACH)
@@ -95,6 +101,7 @@ class DownloadService : Service() {
                     }
                     Status.IDLE -> {
                         lastStatus = Status.IDLE
+                        notificationStartedAtMs = 0L
                         releaseLocks()
                         stopForeground(STOP_FOREGROUND_REMOVE)
                         stopSelf()
@@ -209,6 +216,10 @@ class DownloadService : Service() {
                 .setContentText(contentText)
                 .setSubText(subText)
                 .setSmallIcon(smallIcon)
+                .setColor(0xFF0A84FF.toInt())
+                .setVisibility(Notification.VISIBILITY_PUBLIC)
+                .setWhen(notificationStartedAtMs.takeIf { it > 0L } ?: System.currentTimeMillis())
+                .setShowWhen(true)
                 .setContentIntent(pendingIntent)
                 .setCategory(Notification.CATEGORY_PROGRESS)
                 .setOngoing(true)
@@ -216,11 +227,17 @@ class DownloadService : Service() {
                 .setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE)
                 .setShortCriticalText(shortText)
                 .setStyle(
-                    Notification.ProgressStyle()
-                        .addProgressSegment(Notification.ProgressStyle.Segment(100))
-                        .setProgress(progressPct)
-                        .setProgressIndeterminate(state.totalBytes <= 0L)
-                        .setStyledByProgress(true)
+                    Notification.ProgressStyle().apply {
+                        if (state.totalBytes > 0L) {
+                            addProgressSegment(Notification.ProgressStyle.Segment(100))
+                            setProgress(progressPct)
+                            setProgressIndeterminate(false)
+                            setStyledByProgress(true)
+                        } else {
+                            setProgressIndeterminate(true)
+                            setStyledByProgress(false)
+                        }
+                    }
                 )
                 .addExtras(Bundle().apply {
                     putBoolean("android.requestPromotedOngoing", true)
@@ -238,17 +255,19 @@ class DownloadService : Service() {
             fwBuilder.addAction(
                 Notification.Action.Builder(null, "Cancel", actionPendingIntent(ACTION_CANCEL, 2)).build()
             )
-            return fwBuilder.build().apply {
-                flags = flags or Notification.FLAG_PROMOTED_ONGOING
-            }
+            return fwBuilder.build()
         }
 
         val builder = NotificationCompat.Builder(this, channelId)
             .setContentTitle(title)
             .setContentText(contentText)
             .setSmallIcon(smallIcon)
+            .setColor(0xFF0A84FF.toInt())
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .setWhen(notificationStartedAtMs.takeIf { it > 0L } ?: System.currentTimeMillis())
+            .setShowWhen(true)
             .setContentIntent(pendingIntent)
-            .setOngoing(state.status == Status.DOWNLOADING)
+            .setOngoing(state.status == Status.DOWNLOADING || state.status == Status.PAUSED)
             .setAutoCancel(state.status == Status.COMPLETED || state.status == Status.ERROR)
             .setOnlyAlertOnce(true)
             .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
@@ -272,6 +291,9 @@ class DownloadService : Service() {
                 if (state.totalBytes > 0L) {
                     builder.setProgress(100, progressPct, false)
                 }
+                builder.addExtras(Bundle().apply {
+                    putBoolean("android.requestPromotedOngoing", true)
+                })
                 builder.addAction(0, "Resume", actionPendingIntent(ACTION_RESUME, 3))
                 builder.addAction(0, "Cancel", actionPendingIntent(ACTION_CANCEL, 2))
             }
@@ -300,6 +322,7 @@ class DownloadService : Service() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val chan = NotificationChannel(channelId, "Live Downloads", NotificationManager.IMPORTANCE_DEFAULT).apply {
                 description = "Quicky multi-interface download progress"
+                lockscreenVisibility = Notification.VISIBILITY_PUBLIC
                 setSound(null, null)
                 enableVibration(false)
             }
