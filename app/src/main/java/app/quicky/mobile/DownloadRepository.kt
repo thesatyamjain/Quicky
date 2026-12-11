@@ -145,6 +145,9 @@ class DownloadRepository(
                     val locationLabel = if (exportedUri != null) "Downloads/Quicky" else ""
                     if (actualFile != null) {
                         val finalTotalBytes = maxOf(_uiState.value.totalBytes, actualFile.length())
+                        if (exportedUri != null) {
+                            actualFile.delete()
+                        }
                         val item = DownloadHistoryItem(
                             id = UUID.randomUUID().toString(),
                             fileName = actualFile.name,
