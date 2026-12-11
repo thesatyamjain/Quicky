@@ -239,11 +239,18 @@ class AdaptiveBondedEngine(
                 val prevBytes = ConcurrentHashMap<String, Long>().apply {
                     clients.keys.forEach { put(it, 0L) }
                 }
+                val smoothedSpeeds = ConcurrentHashMap<String, Long>().apply {
+                    clients.keys.forEach { put(it, 0L) }
+                }
                 val prevThroughput = ConcurrentHashMap<String, Long>().apply {
                     clients.keys.forEach { put(it, 0L) }
                 }
+                var lastTickMs = System.currentTimeMillis()
                 while (isActive && !isPaused.get()) {
                     delay(1000)
+                    val now = System.currentTimeMillis()
+                    val elapsedMs = (now - lastTickMs).coerceAtLeast(1L)
+                    lastTickMs = now
 
                     // Dynamically pick up newly connected or replaced interfaces mid-download
                     if (!probe.usedDefaultFallback && !isPaused.get() && queue.isNotEmpty()) {
@@ -275,11 +282,14 @@ class AdaptiveBondedEngine(
                         val total = interfaceBytes[label]?.get() ?: 0L
                         val delta = (total - (prevBytes[label] ?: 0L)).coerceAtLeast(0L)
                         prevBytes[label] = total
+                        val instantBps = (delta * 1000L) / elapsedMs
+                        val smoothedBps = smoothSpeedBps(smoothedSpeeds[label] ?: 0L, instantBps)
+                        smoothedSpeeds[label] = smoothedBps
                         val hitCap = label == "CELLULAR" && cellularLimitBytes != null && total >= cellularLimitBytes
                         val isConnected = label == "DEFAULT" || bondingManager.activeClients.containsKey(label)
                         updated[label] = InterfaceMetrics(
                             label = label,
-                            speedBps = delta,
+                            speedBps = smoothedBps,
                             bytesReceived = total,
                             isActive = isConnected && !hitCap,
                             activeStreams = activeWorkers[label]?.get() ?: 0,
@@ -636,6 +646,7 @@ class AdaptiveBondedEngine(
                             val buf = ByteArray(128 * 1024)
                             var lastTickTime = System.currentTimeMillis()
                             var bytesSinceTick = 0L
+                            var smoothedBps = 0L
                             var read: Int
                             while (stream.read(buf).also { read = it } != -1) {
                                 if (isPaused.get()) return
@@ -645,9 +656,10 @@ class AdaptiveBondedEngine(
                                 val now = System.currentTimeMillis()
                                 val deltaMs = now - lastTickTime
                                 if (deltaMs >= 500L) {
-                                    val speedBps = (bytesSinceTick * 1000L) / deltaMs.coerceAtLeast(1L)
+                                    val instantBps = (bytesSinceTick * 1000L) / deltaMs.coerceAtLeast(1L)
+                                    smoothedBps = smoothSpeedBps(smoothedBps, instantBps)
                                     _interfaceMetrics.value = singleStreamMetrics(
-                                        currentLabel, speedBps, downloaded, true, 1, disabledInterfaces
+                                        currentLabel, smoothedBps, downloaded, true, 1, disabledInterfaces
                                     )
                                     lastTickTime = now
                                     bytesSinceTick = 0L
@@ -686,6 +698,13 @@ class AdaptiveBondedEngine(
         } finally {
             _interfaceMetrics.value = singleStreamMetrics(currentLabel, 0L, downloaded, false, 0, disabledInterfaces)
         }
+    }
+
+    private fun smoothSpeedBps(prevSmoothed: Long, instantBps: Long): Long {
+        if (prevSmoothed <= 0L) return instantBps
+        val alpha = if (instantBps >= prevSmoothed) 0.35 else 0.25
+        val next = (prevSmoothed * (1.0 - alpha) + instantBps * alpha).toLong()
+        return if (instantBps == 0L && next < 10_000L) 0L else next
     }
 
     private fun resolveFileName(res: Response, fallbackName: String): String {
