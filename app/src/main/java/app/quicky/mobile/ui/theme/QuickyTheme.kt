@@ -43,13 +43,13 @@ data class QuickyColors(
 
 object QuickyTokens {
     val DarkColors = QuickyColors(
-        surfaceCanvas = Color(0xFF080B10),
-        surfaceCard = Color(0xFF10151F),
-        surfaceElevated = Color(0xFF171E2C),
-        borderSubtle = Color(0xFF222B3C),
-        textPrimary = Color(0xFFF3F6FA),
-        textSecondary = Color(0xFF98A4B8),
-        textTertiary = Color(0xFF6B788E),
+        surfaceCanvas = Color(0xFF000000),
+        surfaceCard = Color(0xFF1C1C1E),
+        surfaceElevated = Color(0xFF2C2C2E),
+        borderSubtle = Color(0xFF38383A),
+        textPrimary = Color(0xFFFFFFFF),
+        textSecondary = Color(0xFFAEAEB2),
+        textTertiary = Color(0xFF8E8E93),
         accentPrimary = Color(0xFF0A84FF),
         accentActive = Color(0xFF0A84FF),
         accentPaused = Color(0xFFFF9F0A),
@@ -59,18 +59,18 @@ object QuickyTokens {
     )
 
     val LightColors = QuickyColors(
-        surfaceCanvas = Color(0xFFF5F7FA),
+        surfaceCanvas = Color(0xFFF2F2F7),
         surfaceCard = Color(0xFFFFFFFF),
-        surfaceElevated = Color(0xFFECEFF4),
-        borderSubtle = Color(0xFFDDE3EC),
-        textPrimary = Color(0xFF0F172A),
-        textSecondary = Color(0xFF475569),
-        textTertiary = Color(0xFF64748B),
+        surfaceElevated = Color(0xFFE5E5EA),
+        borderSubtle = Color(0xFFC6C6C8),
+        textPrimary = Color(0xFF000000),
+        textSecondary = Color(0xFF48484A),
+        textTertiary = Color(0xFF636366),
         accentPrimary = Color(0xFF007AFF),
         accentActive = Color(0xFF007AFF),
-        accentPaused = Color(0xFFD97706),
-        accentDanger = Color(0xFFDC2626),
-        accentSecondary = Color(0xFF0284C7),
+        accentPaused = Color(0xFFFF9500),
+        accentDanger = Color(0xFFFF3B30),
+        accentSecondary = Color(0xFF32ADE6),
         isDark = false
     )
 

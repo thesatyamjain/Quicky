@@ -87,6 +87,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -591,9 +594,9 @@ private fun HeaderSection(
                 Surface(
                     color = colors.surfaceElevated,
                     shape = RoundedCornerShape(50),
-                    border = BorderStroke(1.dp, colors.borderSubtle),
                     modifier = Modifier
                         .scale(historyScale)
+                        .semantics { role = Role.Button }
                         .clickable(
                             interactionSource = historyInteraction,
                             indication = null,
@@ -602,10 +605,10 @@ private fun HeaderSection(
                 ) {
                     Text(
                         text = "History ($historyCount)",
-                        fontSize = 11.sp,
+                        fontSize = 12.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = colors.textSecondary,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
                     )
                 }
             }
@@ -639,16 +642,19 @@ private fun UrlSourceCard(
             .fillMaxWidth()
             .clip(RoundedCornerShape(16.dp))
             .background(colors.surfaceCard)
-            .border(1.dp, colors.borderSubtle, RoundedCornerShape(16.dp))
+            .let {
+                if (!colors.isDark) it.border(0.5.dp, colors.borderSubtle.copy(alpha = 0.45f), RoundedCornerShape(16.dp))
+                else it
+            }
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Text(
-            text = "DOWNLOAD SOURCE",
-            style = MaterialTheme.typography.labelSmall,
-            fontWeight = FontWeight.Bold,
-            color = colors.textTertiary,
-            letterSpacing = 0.8.sp
+            text = "Download Source",
+            fontSize = 13.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = colors.textSecondary,
+            letterSpacing = (-0.1).sp
         )
 
         OutlinedTextField(
@@ -814,17 +820,17 @@ private fun NetworkChannelsSection(
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Text(
-                    text = "NETWORK CHANNELS",
-                    style = MaterialTheme.typography.labelSmall,
-                    fontWeight = FontWeight.Bold,
-                    color = colors.textTertiary,
-                    letterSpacing = 0.8.sp
+                    text = "Network Channels",
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = colors.textSecondary,
+                    letterSpacing = (-0.1).sp
                 )
                 if (toggleEnabled) {
                     Text(
-                        text = "Tap card to toggle",
+                        text = "Tap to toggle",
                         style = MaterialTheme.typography.labelSmall,
-                        color = colors.textTertiary.copy(alpha = 0.75f)
+                        color = colors.textTertiary
                     )
                 }
             }
@@ -834,9 +840,9 @@ private fun NetworkChannelsSection(
             Surface(
                 color = colors.surfaceElevated,
                 shape = RoundedCornerShape(50),
-                border = BorderStroke(1.dp, colors.borderSubtle),
                 modifier = Modifier
                     .scale(wifiPillScale)
+                    .semantics { role = Role.Button }
                     .clickable(
                         interactionSource = wifiPillInteraction,
                         indication = null,
@@ -845,10 +851,10 @@ private fun NetworkChannelsSection(
             ) {
                 Text(
                     text = "+ 2nd Wi-Fi",
-                    fontSize = 11.sp,
+                    fontSize = 12.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = colors.accentPrimary,
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp)
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
                 )
             }
         }
@@ -1638,16 +1644,16 @@ private fun RecentDownloadsSection(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
-                text = "RECENT DOWNLOADS (${history.size})",
-                style = MaterialTheme.typography.labelSmall,
-                fontWeight = FontWeight.Bold,
-                color = colors.textTertiary,
-                letterSpacing = 0.8.sp
+                text = "Recent Downloads (${history.size})",
+                fontSize = 15.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = colors.textPrimary,
+                letterSpacing = (-0.2).sp
             )
 
             Surface(
                 color = colors.surfaceElevated,
-                shape = RoundedCornerShape(8.dp),
+                shape = RoundedCornerShape(50),
                 border = BorderStroke(1.dp, colors.borderSubtle),
                 modifier = Modifier.clickable(onClick = onClearHistory)
             ) {

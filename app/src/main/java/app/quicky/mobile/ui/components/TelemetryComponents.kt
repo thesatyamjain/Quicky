@@ -46,6 +46,10 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -216,7 +220,10 @@ fun ThroughputSparklineCard(
             .fillMaxWidth()
             .clip(RoundedCornerShape(16.dp))
             .background(colors.surfaceCard)
-            .border(1.dp, colors.borderSubtle, RoundedCornerShape(16.dp))
+            .let {
+                if (!colors.isDark) it.border(0.5.dp, colors.borderSubtle.copy(alpha = 0.45f), RoundedCornerShape(16.dp))
+                else it
+            }
             .padding(20.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
@@ -499,13 +506,20 @@ fun ChannelTelemetryCard(
     val pressScale = rememberPressScale(interactionSource)
     val cardModifier = modifier
         .scale(if (onToggle != null) pressScale else 1f)
-        .alpha(if (isSelected) 1f else 0.52f)
+        .alpha(if (isSelected) 1f else 0.48f)
         .clip(RoundedCornerShape(16.dp))
         .background(colors.surfaceCard)
-        .border(1.dp, colors.borderSubtle, RoundedCornerShape(16.dp))
+        .let {
+            if (isLive) it.border(0.5.dp, resolvedAccent.copy(alpha = 0.4f), RoundedCornerShape(16.dp))
+            else if (!colors.isDark) it.border(0.5.dp, colors.borderSubtle.copy(alpha = 0.45f), RoundedCornerShape(16.dp))
+            else it
+        }
         .let {
             if (onToggle != null) {
-                it.clickable(
+                it.semantics {
+                    role = Role.Switch
+                    stateDescription = if (isSelected) "Enabled" else "Disabled"
+                }.clickable(
                     interactionSource = interactionSource,
                     indication = LocalIndication.current,
                     enabled = toggleEnabled,
@@ -663,28 +677,25 @@ fun DataCapSegmentedBar(
         null to "No Cap"
     )
 
+    val trackColor = if (colors.isDark) colors.surfaceCard else colors.surfaceElevated
+    val selectedFill = if (colors.isDark) Color(0xFF3A3A3C) else Color.White
+
     Row(
         modifier = modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(50))
-            .background(colors.surfaceCard)
-            .border(1.dp, colors.borderSubtle, RoundedCornerShape(50))
-            .padding(4.dp),
-        horizontalArrangement = Arrangement.spacedBy(4.dp)
+            .background(trackColor)
+            .padding(3.dp),
+        horizontalArrangement = Arrangement.spacedBy(3.dp)
     ) {
         options.forEach { (capMb, label) ->
             val isSelected = selectedCapMb == capMb
             val interactionSource = remember { MutableInteractionSource() }
             val pressScale = rememberPressScale(interactionSource)
             val bgColor by animateColorAsState(
-                targetValue = if (isSelected) colors.surfaceElevated else Color.Transparent,
+                targetValue = if (isSelected) selectedFill else Color.Transparent,
                 animationSpec = tween(durationMillis = 180),
                 label = "cap_bg"
-            )
-            val borderColor by animateColorAsState(
-                targetValue = if (isSelected) colors.accentPrimary.copy(alpha = 0.45f) else Color.Transparent,
-                animationSpec = tween(durationMillis = 180),
-                label = "cap_border"
             )
 
             Box(
@@ -693,7 +704,10 @@ fun DataCapSegmentedBar(
                     .scale(pressScale)
                     .clip(RoundedCornerShape(50))
                     .background(bgColor)
-                    .border(1.dp, borderColor, RoundedCornerShape(50))
+                    .semantics {
+                        role = Role.Tab
+                        stateDescription = if (isSelected) "Selected" else "Not selected"
+                    }
                     .clickable(
                         interactionSource = interactionSource,
                         indication = LocalIndication.current,
