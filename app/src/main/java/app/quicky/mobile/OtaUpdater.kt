@@ -49,7 +49,7 @@ sealed interface OtaState {
 
 object OtaUpdater {
     // Update this slug once your GitHub repository is created (owner/repo)
-    const val DEFAULT_GITHUB_REPO = "satyamjain/Quicky"
+    const val DEFAULT_GITHUB_REPO = "thesatyamjain/Quicky"
 
     private val json = Json { ignoreUnknownKeys = true }
 
@@ -101,7 +101,9 @@ object OtaUpdater {
             val apkAsset = release.assets.firstOrNull {
                 it.name.equals("Quicky-release.apk", ignoreCase = true)
             } ?: release.assets.firstOrNull {
-                it.name.endsWith(".apk", ignoreCase = true) && !it.name.contains("unsigned", ignoreCase = true)
+                it.name.endsWith(".apk", ignoreCase = true) &&
+                    !it.name.contains("debug", ignoreCase = true) &&
+                    !it.name.contains("unsigned", ignoreCase = true)
             } ?: release.assets.firstOrNull {
                 it.name.endsWith(".apk", ignoreCase = true)
             } ?: return@withContext null
@@ -122,12 +124,13 @@ object OtaUpdater {
         onProgress: (Float) -> Unit
     ): File = withContext(Dispatchers.IO) {
         val target = File(context.filesDir, "quicky-update.apk")
+        val temp = File(context.filesDir, "quicky-update.apk.tmp")
         val req = Request.Builder().url(apkUrl).build()
         client.newCall(req).execute().use { res ->
             if (!res.isSuccessful) throw IOException("Update download HTTP ${res.code}")
             val total = res.header("Content-Length")?.toLongOrNull() ?: -1L
             val stream = res.body?.byteStream() ?: throw IOException("Empty APK stream")
-            target.outputStream().use { out ->
+            temp.outputStream().use { out ->
                 val buf = ByteArray(64 * 1024)
                 var downloaded = 0L
                 var read: Int
@@ -139,6 +142,11 @@ object OtaUpdater {
                     }
                 }
             }
+        }
+        if (target.exists()) target.delete()
+        if (!temp.renameTo(target)) {
+            temp.copyTo(target, overwrite = true)
+            temp.delete()
         }
         target
     }
