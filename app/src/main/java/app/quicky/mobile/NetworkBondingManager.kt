@@ -24,6 +24,7 @@ class NetworkBondingManager(context: Context) {
     private val appContext = context.applicationContext
     private val cm = appContext.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
     val activeClients = ConcurrentHashMap<String, OkHttpClient>()
+    private val activeNetworks = ConcurrentHashMap<String, Network>()
     private val _connectedInterfaces = MutableStateFlow<Set<String>>(emptySet())
     val connectedInterfaces = _connectedInterfaces.asStateFlow()
     val defaultClient: OkHttpClient = configureClient(OkHttpClient.Builder())
@@ -124,20 +125,24 @@ class NetworkBondingManager(context: Context) {
 
         val callback = object : ConnectivityManager.NetworkCallback() {
             override fun onAvailable(network: Network) {
+                activeNetworks["WIFI_2"] = network
                 activeClients["WIFI_2"] = buildBoundClient(network)
                 syncConnectedInterfaces()
                 onResult(true, null)
             }
 
             override fun onUnavailable() {
+                activeNetworks.remove("WIFI_2")
                 activeClients.remove("WIFI_2")
                 syncConnectedInterfaces()
                 onResult(false, "Secondary Wi-Fi unavailable or cancelled")
             }
 
             override fun onLost(network: Network) {
-                activeClients.remove("WIFI_2")
-                syncConnectedInterfaces()
+                if (activeNetworks.remove("WIFI_2", network)) {
+                    activeClients.remove("WIFI_2")
+                    syncConnectedInterfaces()
+                }
             }
         }
 
@@ -157,6 +162,7 @@ class NetworkBondingManager(context: Context) {
             } catch (_: Exception) {}
         }
         registeredCallbacks.clear()
+        activeNetworks.clear()
         activeClients.clear()
         activeRequests.clear()
         syncConnectedInterfaces()
@@ -174,6 +180,7 @@ class NetworkBondingManager(context: Context) {
 
         val callback = object : ConnectivityManager.NetworkCallback() {
             override fun onAvailable(network: Network) {
+                activeNetworks[label] = network
                 activeClients[label] = buildBoundClient(network)
                 syncConnectedInterfaces()
             }
@@ -183,8 +190,10 @@ class NetworkBondingManager(context: Context) {
             }
 
             override fun onLost(network: Network) {
-                activeClients.remove(label)
-                syncConnectedInterfaces()
+                if (activeNetworks.remove(label, network)) {
+                    activeClients.remove(label)
+                    syncConnectedInterfaces()
+                }
             }
         }
 

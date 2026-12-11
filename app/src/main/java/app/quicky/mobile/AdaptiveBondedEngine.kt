@@ -213,7 +213,7 @@ class AdaptiveBondedEngine(
                     launch(Dispatchers.IO) {
                         try {
                             runWorker(
-                                label, client, queue, chunkUrl, channel, session,
+                                label, client, clients, queue, chunkUrl, channel, session,
                                 totalDownloaded, interfaceBytes[label]!!, cellularLimitBytes,
                                 totalLength, lastWorkerError, lastProgressEmitMs,
                                 inFlight, blockStates, channelNotes, onProgress
@@ -245,17 +245,27 @@ class AdaptiveBondedEngine(
                 while (isActive && !isPaused.get()) {
                     delay(1000)
 
-                    // Dynamically pick up newly connected enabled interfaces mid-download
+                    // Dynamically pick up newly connected or replaced interfaces mid-download
                     if (!probe.usedDefaultFallback && !isPaused.get() && queue.isNotEmpty()) {
                         bondingManager.activeClients.forEach { (key, client) ->
-                            if (key !in disabledInterfaces && !interfaceBytes.containsKey(key)) {
-                                clients[key] = client
-                                interfaceBytes[key] = AtomicLong(0L)
-                                activeWorkers[key] = AtomicInteger(0)
-                                prevBytes[key] = 0L
-                                prevThroughput[key] = 0L
-                                val initialCount = if (totalLength < 2 * activeBlockSize) 1 else if (key == "CELLULAR") 2 else 4
-                                repeat(initialCount) { spawnWorker(key, client) }
+                            if (key !in disabledInterfaces) {
+                                val existing = clients[key]
+                                if (!interfaceBytes.containsKey(key)) {
+                                    clients[key] = client
+                                    interfaceBytes[key] = AtomicLong(0L)
+                                    activeWorkers[key] = AtomicInteger(0)
+                                    prevBytes[key] = 0L
+                                    prevThroughput[key] = 0L
+                                    val initialCount = if (totalLength < 2 * activeBlockSize) 1 else if (key == "CELLULAR") 2 else 4
+                                    repeat(initialCount) { spawnWorker(key, client) }
+                                } else if (existing !== client) {
+                                    clients[key] = client
+                                    channelNotes.remove(key)
+                                    if ((activeWorkers[key]?.get() ?: 0) == 0) {
+                                        val respawnCount = if (totalLength < 2 * activeBlockSize) 1 else if (key == "CELLULAR") 2 else 4
+                                        repeat(respawnCount) { spawnWorker(key, client) }
+                                    }
+                                }
                             }
                         }
                     }
@@ -266,13 +276,18 @@ class AdaptiveBondedEngine(
                         val delta = (total - (prevBytes[label] ?: 0L)).coerceAtLeast(0L)
                         prevBytes[label] = total
                         val hitCap = label == "CELLULAR" && cellularLimitBytes != null && total >= cellularLimitBytes
+                        val isConnected = label == "DEFAULT" || bondingManager.activeClients.containsKey(label)
                         updated[label] = InterfaceMetrics(
                             label = label,
                             speedBps = delta,
                             bytesReceived = total,
-                            isActive = !hitCap,
+                            isActive = isConnected && !hitCap,
                             activeStreams = activeWorkers[label]?.get() ?: 0,
-                            statusNote = if (hitCap) "Cap reached" else channelNotes[label]
+                            statusNote = when {
+                                hitCap -> "Cap reached"
+                                !isConnected -> "Reconnecting..."
+                                else -> channelNotes[label]
+                            }
                         )
                     }
                     if ("CELLULAR" !in disabledInterfaces && !bondingManager.activeClients.containsKey("CELLULAR")) {
@@ -307,6 +322,51 @@ class AdaptiveBondedEngine(
             while (workers.any { it.isActive }) {
                 workers.toList().joinAll()
             }
+
+            // Survive transient Wi-Fi <-> Wi-Fi or Wi-Fi <-> Cellular handoff gaps
+            var handoffWaitCycles = 0
+            var handoffRecoveries = 0
+            while (!isPaused.get() && queue.isNotEmpty() && handoffWaitCycles < 24 && handoffRecoveries < 4) {
+                val err = lastWorkerError.get()
+                val isPermanentHttpError = err != null && (err.startsWith("HTTP 40") || err.startsWith("HTTP 41"))
+                val hitCellularCapOnly = clients.keys == setOf("CELLULAR") &&
+                    cellularLimitBytes != null &&
+                    (interfaceBytes["CELLULAR"]?.get() ?: 0L) >= cellularLimitBytes
+                if (isPermanentHttpError || hitCellularCapOnly) break
+
+                val availableEntries = if (probe.usedDefaultFallback) {
+                    listOf("DEFAULT" to bondingManager.defaultClient)
+                } else {
+                    bondingManager.activeClients.entries
+                        .filter { it.key !in disabledInterfaces }
+                        .filter { (key, _) ->
+                            key != "CELLULAR" || cellularLimitBytes == null ||
+                                (interfaceBytes["CELLULAR"]?.get() ?: 0L) < cellularLimitBytes
+                        }
+                        .map { it.key to it.value }
+                }
+
+                if (availableEntries.isNotEmpty()) {
+                    lastWorkerError.set(null)
+                    handoffRecoveries++
+                    availableEntries.forEach { (key, newClient) ->
+                        clients[key] = newClient
+                        channelNotes.remove(key)
+                        interfaceBytes.putIfAbsent(key, AtomicLong(0L))
+                        activeWorkers.putIfAbsent(key, AtomicInteger(0))
+                        val count = if (totalLength < 2 * activeBlockSize) 1 else if (key == "CELLULAR") 2 else 4
+                        repeat(count) { spawnWorker(key, newClient) }
+                    }
+                    while (workers.any { it.isActive }) {
+                        workers.toList().joinAll()
+                    }
+                    handoffWaitCycles = 0
+                    continue
+                }
+
+                delay(500L)
+                handoffWaitCycles++
+            }
             ticker.cancel()
             channel.force(false)
 
@@ -331,6 +391,7 @@ class AdaptiveBondedEngine(
     private suspend fun runWorker(
         label: String,
         client: OkHttpClient,
+        clients: ConcurrentHashMap<String, OkHttpClient>,
         queue: ConcurrentLinkedQueue<Block>,
         url: String,
         channel: FileChannel,
@@ -394,7 +455,12 @@ class AdaptiveBondedEngine(
                             .addHeader("Range", "bytes=$pos-$currentEnd")
                             .build()
 
-                        client.newCall(req).execute().use { res ->
+                        val activeClient = if (label == "DEFAULT") {
+                            bondingManager.defaultClient
+                        } else {
+                            bondingManager.activeClients[label] ?: clients[label] ?: client
+                        }
+                        activeClient.newCall(req).execute().use { res ->
                             if (res.code == 429 || res.code == 503) {
                                 blockState.failed.set(true)
                                 if (pos <= myInFlight.endByte.get()) {
@@ -441,9 +507,10 @@ class AdaptiveBondedEngine(
                         partSucceeded = true
                         break
                     } catch (e: Exception) {
-                        val canRetry = !isPaused.get() &&
-                            attempt < retryDelays.size &&
-                            (label == "DEFAULT" || bondingManager.activeClients.containsKey(label))
+                        val isPermanentHttp = e.message?.let {
+                            it.startsWith("HTTP 40") || it.startsWith("HTTP 41")
+                        } == true
+                        val canRetry = !isPaused.get() && !isPermanentHttp && attempt < retryDelays.size
                         if (canRetry) {
                             delay(retryDelays[attempt])
                             attempt++
@@ -537,7 +604,7 @@ class AdaptiveBondedEngine(
         return map
     }
 
-    private fun downloadSingleStream(
+    private suspend fun downloadSingleStream(
         label: String,
         client: OkHttpClient,
         url: String,
@@ -549,40 +616,75 @@ class AdaptiveBondedEngine(
         if (knownLength > 0) {
             StorageSafety.assertSufficientSpace(dest.parentFile ?: dest, knownLength)
         }
-        _interfaceMetrics.value = singleStreamMetrics(label, 0L, 0L, true, 1, disabledInterfaces)
+        var currentLabel = label
+        var currentClient = client
         var downloaded = 0L
+        var attempt = 0
+        val maxHandoffAttempts = 3
+
         try {
-            val req = Request.Builder().url(url).build()
-            client.newCall(req).execute().use { res ->
-                if (!res.isSuccessful) throw IOException("HTTP ${res.code}: ${res.message}")
-                val total = knownLength.takeIf { it > 0 } ?: res.header("Content-Length")?.toLongOrNull() ?: -1L
-                val stream = res.body?.byteStream() ?: throw IOException("Empty response body")
-                dest.outputStream().use { out ->
-                    val buf = ByteArray(128 * 1024)
-                    var lastTickTime = System.currentTimeMillis()
-                    var bytesSinceTick = 0L
-                    var read: Int
-                    while (stream.read(buf).also { read = it } != -1) {
-                        if (isPaused.get()) return
-                        out.write(buf, 0, read)
-                        downloaded += read
-                        bytesSinceTick += read
-                        val now = System.currentTimeMillis()
-                        val deltaMs = now - lastTickTime
-                        if (deltaMs >= 500L) {
-                            val speedBps = (bytesSinceTick * 1000L) / deltaMs.coerceAtLeast(1L)
-                            _interfaceMetrics.value = singleStreamMetrics(
-                                label, speedBps, downloaded, true, 1, disabledInterfaces
-                            )
-                            lastTickTime = now
-                            bytesSinceTick = 0L
+            while (!isPaused.get()) {
+                downloaded = 0L
+                _interfaceMetrics.value = singleStreamMetrics(currentLabel, 0L, 0L, true, 1, disabledInterfaces)
+                try {
+                    val req = Request.Builder().url(url).build()
+                    currentClient.newCall(req).execute().use { res ->
+                        if (!res.isSuccessful) throw IOException("HTTP ${res.code}: ${res.message}")
+                        val total = knownLength.takeIf { it > 0 } ?: res.header("Content-Length")?.toLongOrNull() ?: -1L
+                        val stream = res.body?.byteStream() ?: throw IOException("Empty response body")
+                        dest.outputStream().use { out ->
+                            val buf = ByteArray(128 * 1024)
+                            var lastTickTime = System.currentTimeMillis()
+                            var bytesSinceTick = 0L
+                            var read: Int
+                            while (stream.read(buf).also { read = it } != -1) {
+                                if (isPaused.get()) return
+                                out.write(buf, 0, read)
+                                downloaded += read
+                                bytesSinceTick += read
+                                val now = System.currentTimeMillis()
+                                val deltaMs = now - lastTickTime
+                                if (deltaMs >= 500L) {
+                                    val speedBps = (bytesSinceTick * 1000L) / deltaMs.coerceAtLeast(1L)
+                                    _interfaceMetrics.value = singleStreamMetrics(
+                                        currentLabel, speedBps, downloaded, true, 1, disabledInterfaces
+                                    )
+                                    lastTickTime = now
+                                    bytesSinceTick = 0L
+                                }
+                                onProgress(downloaded, if (total > 0) total else downloaded)
+                            }
                         }
-                        onProgress(downloaded, if (total > 0) total else downloaded)
                     }
+                    return
+                } catch (e: IOException) {
+                    val isPermanentHttp = e.message?.let {
+                        it.startsWith("HTTP 40") || it.startsWith("HTTP 41")
+                    } == true
+                    attempt++
+                    if (isPaused.get() || isPermanentHttp || attempt >= maxHandoffAttempts) {
+                        throw e
+                    }
+                    // Wait briefly for a replacement interface during Wi-Fi <-> Wi-Fi or Wi-Fi <-> Cellular switch
+                    var switched: Pair<String, OkHttpClient>? = null
+                    for (waitStep in 0 until 16) {
+                        if (isPaused.get()) return
+                        val nextEntry = bondingManager.getProbeClientEntry(disabledInterfaces)
+                        if (nextEntry.first != "DEFAULT" || bondingManager.activeClients.isEmpty()) {
+                            if (nextEntry.first != "DEFAULT" || waitStep >= 6) {
+                                switched = nextEntry
+                                break
+                            }
+                        }
+                        delay(500L)
+                    }
+                    if (switched == null) throw e
+                    currentLabel = switched.first
+                    currentClient = switched.second
                 }
             }
         } finally {
-            _interfaceMetrics.value = singleStreamMetrics(label, 0L, downloaded, false, 0, disabledInterfaces)
+            _interfaceMetrics.value = singleStreamMetrics(currentLabel, 0L, downloaded, false, 0, disabledInterfaces)
         }
     }
 
