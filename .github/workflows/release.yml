@@ -6,10 +6,19 @@ on:
       - "v*"
   workflow_dispatch:
     inputs:
-      tag:
-        description: "Release tag (e.g. v0.1.0)"
+      version_type:
+        description: "Version bump type"
         required: true
-        default: "v0.1.0"
+        type: choice
+        default: "patch"
+        options:
+          - patch
+          - minor
+          - major
+      tag_name:
+        description: "Custom tag override (optional, e.g. v0.2.0)"
+        required: false
+        default: ""
 
 permissions:
   contents: write
@@ -22,6 +31,47 @@ jobs:
         uses: actions/checkout@v4
         with:
           fetch-depth: 0
+
+      - name: Determine release tag
+        id: release_tag
+        run: |
+          BUMP_TYPE="${{ github.event.inputs.version_type }}"
+          CUSTOM_TAG="${{ github.event.inputs.tag_name }}"
+
+          if [ -n "$CUSTOM_TAG" ]; then
+            TAG="$CUSTOM_TAG"
+            if [[ ! "$TAG" =~ ^v ]]; then
+              TAG="v$TAG"
+            fi
+          elif [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            LATEST_TAG=$(git tag -l "v*" --sort=-v:refname | head -n 1)
+            if [ -z "$LATEST_TAG" ]; then
+              case "$BUMP_TYPE" in
+                major) TAG="v1.0.0" ;;
+                minor|*) TAG="v0.1.0" ;;
+              esac
+            else
+              RAW="${LATEST_TAG#v}"
+              RAW_CORE="${RAW%%-*}"
+              RAW_CORE="${RAW_CORE%%+*}"
+              MAJOR=$(echo "$RAW_CORE" | cut -d. -f1)
+              MINOR=$(echo "$RAW_CORE" | cut -d. -f2)
+              PATCH=$(echo "$RAW_CORE" | cut -d. -f3)
+              MAJOR=${MAJOR:-0}
+              MINOR=${MINOR:-0}
+              PATCH=${PATCH:-0}
+              case "$BUMP_TYPE" in
+                major) TAG="v$((MAJOR + 1)).0.0" ;;
+                minor) TAG="v${MAJOR}.$((MINOR + 1)).0" ;;
+                patch|*) TAG="v${MAJOR}.${MINOR}.$((PATCH + 1))" ;;
+              esac
+            fi
+          else
+            TAG="${{ github.ref_name }}"
+          fi
+
+          echo "TAG=$TAG" >> "$GITHUB_OUTPUT"
+          echo "Resolved release tag: $TAG"
 
       - name: Set up JDK 17
         uses: actions/setup-java@v4
@@ -70,11 +120,14 @@ jobs:
         run: ./gradlew testDebugUnitTest lintDebug
 
       - name: Build release APK
-        run: ./gradlew assembleRelease
+        run: |
+          TAG="${{ steps.release_tag.outputs.TAG }}"
+          CLEAN_TAG="${TAG#v}"
+          ./gradlew assembleRelease -PversionName="$CLEAN_TAG" -PversionCode="${{ github.run_number }}"
 
       - name: Collect release artifacts & SHA-256 checksums
         run: |
-          TAG="${{ github.event.inputs.tag || github.ref_name }}"
+          TAG="${{ steps.release_tag.outputs.TAG }}"
           mkdir -p dist
           cp app/build/outputs/apk/release/app-release.apk "dist/Quicky-$TAG.apk"
           (cd dist && sha256sum *.apk > SHA256SUMS.txt)
@@ -88,9 +141,20 @@ jobs:
           if-no-files-found: ignore
           retention-days: 30
 
+      - name: Push release tag
+        if: github.event_name == 'workflow_dispatch'
+        run: |
+          TAG="${{ steps.release_tag.outputs.TAG }}"
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          if ! git rev-parse "$TAG" >/dev/null 2>&1; then
+            git tag "$TAG"
+            git push origin "$TAG"
+          fi
+
       - name: Generate Release Notes
         run: |
-          TAG="${{ github.event.inputs.tag || github.ref_name }}"
+          TAG="${{ steps.release_tag.outputs.TAG }}"
           VERSION_CLEAN="${TAG#v}"
           PREV_TAG=$(git describe --tags --abbrev=0 "${TAG}^" 2>/dev/null || echo "")
 
@@ -138,7 +202,7 @@ jobs:
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ github.event.inputs.tag || github.ref_name }}
-          name: Quicky ${{ github.event.inputs.tag || github.ref_name }}
+          tag_name: ${{ steps.release_tag.outputs.TAG }}
+          name: Quicky ${{ steps.release_tag.outputs.TAG }}
           body_path: release_notes.md
           files: dist/*
