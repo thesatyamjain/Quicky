@@ -9,9 +9,12 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -26,6 +29,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -53,6 +57,17 @@ import app.quicky.mobile.ui.theme.QuickyTheme
 import java.util.Locale
 
 private val TabularStyle = TextStyle(fontFeatureSettings = "tnum")
+
+@Composable
+private fun rememberPressScale(interactionSource: MutableInteractionSource): Float {
+    val isPressed by interactionSource.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (isPressed) 0.97f else 1f,
+        animationSpec = tween(durationMillis = 120, easing = FastOutSlowInEasing),
+        label = "press_scale"
+    )
+    return scale
+}
 
 /**
  * Compact status pill with an animated breathing indicator while actively bonding.
@@ -460,12 +475,7 @@ fun ChannelTelemetryCard(
 ) {
     val colors = QuickyTheme.colors
     val kind = resolveChannelKind(channelKey)
-    val resolvedAccent = accentColor ?: when (kind) {
-        ChannelKind.WIFI -> colors.accentPrimary
-        ChannelKind.CELLULAR -> colors.accentSecondary
-        ChannelKind.ETHERNET -> colors.accentActive
-        ChannelKind.WIFI_2 -> colors.accentActive
-    }
+    val resolvedAccent = accentColor ?: colors.accentPrimary
 
     val animatedShare by animateFloatAsState(
         targetValue = shareFraction.coerceIn(0f, 1f),
@@ -485,12 +495,26 @@ fun ChannelTelemetryCard(
         label = "channel_pulse_alpha"
     )
 
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressScale = rememberPressScale(interactionSource)
     val cardModifier = modifier
+        .scale(if (onToggle != null) pressScale else 1f)
         .alpha(if (isSelected) 1f else 0.52f)
-        .clip(RoundedCornerShape(14.dp))
+        .clip(RoundedCornerShape(16.dp))
         .background(colors.surfaceCard)
-        .border(1.dp, colors.borderSubtle, RoundedCornerShape(14.dp))
-        .let { if (onToggle != null) it.clickable(enabled = toggleEnabled, onClick = onToggle) else it }
+        .border(1.dp, colors.borderSubtle, RoundedCornerShape(16.dp))
+        .let {
+            if (onToggle != null) {
+                it.clickable(
+                    interactionSource = interactionSource,
+                    indication = LocalIndication.current,
+                    enabled = toggleEnabled,
+                    onClick = onToggle
+                )
+            } else {
+                it
+            }
+        }
         .padding(14.dp)
 
     Column(
@@ -529,9 +553,9 @@ fun ChannelTelemetryCard(
             ) {
                 Box(
                     modifier = Modifier
-                        .clip(RoundedCornerShape(6.dp))
+                        .clip(RoundedCornerShape(50))
                         .background(colors.surfaceElevated)
-                        .padding(horizontal = 6.dp, vertical = 2.dp)
+                        .padding(horizontal = 7.dp, vertical = 2.dp)
                 ) {
                     Text(
                         text = "${streams}x",
@@ -642,14 +666,16 @@ fun DataCapSegmentedBar(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
+            .clip(RoundedCornerShape(50))
             .background(colors.surfaceCard)
-            .border(1.dp, colors.borderSubtle, RoundedCornerShape(12.dp))
+            .border(1.dp, colors.borderSubtle, RoundedCornerShape(50))
             .padding(4.dp),
         horizontalArrangement = Arrangement.spacedBy(4.dp)
     ) {
         options.forEach { (capMb, label) ->
             val isSelected = selectedCapMb == capMb
+            val interactionSource = remember { MutableInteractionSource() }
+            val pressScale = rememberPressScale(interactionSource)
             val bgColor by animateColorAsState(
                 targetValue = if (isSelected) colors.surfaceElevated else Color.Transparent,
                 animationSpec = tween(durationMillis = 180),
@@ -664,10 +690,15 @@ fun DataCapSegmentedBar(
             Box(
                 modifier = Modifier
                     .weight(1f)
-                    .clip(RoundedCornerShape(8.dp))
+                    .scale(pressScale)
+                    .clip(RoundedCornerShape(50))
                     .background(bgColor)
-                    .border(1.dp, borderColor, RoundedCornerShape(8.dp))
-                    .clickable(enabled = enabled) {
+                    .border(1.dp, borderColor, RoundedCornerShape(50))
+                    .clickable(
+                        interactionSource = interactionSource,
+                        indication = LocalIndication.current,
+                        enabled = enabled
+                    ) {
                         if (!isSelected) {
                             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             onCapSelected(capMb)

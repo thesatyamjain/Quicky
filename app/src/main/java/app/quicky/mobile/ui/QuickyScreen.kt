@@ -5,6 +5,9 @@ import android.content.pm.PackageManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -15,6 +18,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -65,6 +70,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -130,6 +136,7 @@ fun QuickyScreen(
     var selectedCapMb by remember { mutableStateOf<Long?>(500L) }
     var useMegabits by remember { mutableStateOf(false) }
     var showWifiSheet by remember { mutableStateOf(false) }
+    var showHistorySheet by remember { mutableStateOf(false) }
     var wifi2Ssid by remember { mutableStateOf("") }
     var wifi2Pass by remember { mutableStateOf("") }
     var wifi2Message by remember { mutableStateOf<String?>(null) }
@@ -262,7 +269,12 @@ fun QuickyScreen(
                 activeChannelCount = activeChannelCount,
                 totalChannelCount = metrics.size,
                 readyChannelCount = connectedInterfaces.size,
-                status = state.status
+                status = state.status,
+                historyCount = history.size,
+                onOpenHistory = {
+                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    showHistorySheet = true
+                }
             )
 
             AnimatedVisibility(
@@ -399,24 +411,6 @@ fun QuickyScreen(
                 }
             )
 
-            if (history.isNotEmpty()) {
-                RecentDownloadsSection(
-                    history = history,
-                    onOpenItem = { item ->
-                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                        viewModel.openHistoryItem(context, item)
-                    },
-                    onRemoveItem = { id ->
-                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        viewModel.removeHistoryItem(id)
-                    },
-                    onClearHistory = {
-                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        viewModel.clearHistory()
-                    }
-                )
-            }
-
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -496,6 +490,55 @@ fun QuickyScreen(
             )
         }
     }
+
+    if (showHistorySheet && history.isNotEmpty()) {
+        val historySheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        ModalBottomSheet(
+            onDismissRequest = { showHistorySheet = false },
+            sheetState = historySheetState,
+            containerColor = colors.surfaceCard,
+            contentColor = colors.textPrimary,
+            shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp)
+                    .padding(bottom = 24.dp)
+                    .heightIn(max = 520.dp)
+                    .verticalScroll(rememberScrollState())
+            ) {
+                RecentDownloadsSection(
+                    history = history,
+                    onOpenItem = { item ->
+                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                        showHistorySheet = false
+                        viewModel.openHistoryItem(context, item)
+                    },
+                    onRemoveItem = { id ->
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        viewModel.removeHistoryItem(id)
+                    },
+                    onClearHistory = {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        viewModel.clearHistory()
+                        showHistorySheet = false
+                    }
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun rememberPressScale(interactionSource: MutableInteractionSource): Float {
+    val isPressed by interactionSource.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (isPressed) 0.97f else 1f,
+        animationSpec = tween(durationMillis = 120, easing = FastOutSlowInEasing),
+        label = "button_press_scale"
+    )
+    return scale
 }
 
 @Composable
@@ -503,7 +546,9 @@ private fun HeaderSection(
     activeChannelCount: Int,
     totalChannelCount: Int,
     readyChannelCount: Int,
-    status: Status
+    status: Status,
+    historyCount: Int,
+    onOpenHistory: () -> Unit
 ) {
     val colors = QuickyTheme.colors
     val subtitle = when {
@@ -536,7 +581,36 @@ private fun HeaderSection(
             )
         }
 
-        BondingStatusBadge(status = status)
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            if (historyCount > 0) {
+                val historyInteraction = remember { MutableInteractionSource() }
+                val historyScale = rememberPressScale(historyInteraction)
+                Surface(
+                    color = colors.surfaceElevated,
+                    shape = RoundedCornerShape(50),
+                    border = BorderStroke(1.dp, colors.borderSubtle),
+                    modifier = Modifier
+                        .scale(historyScale)
+                        .clickable(
+                            interactionSource = historyInteraction,
+                            indication = null,
+                            onClick = onOpenHistory
+                        )
+                ) {
+                    Text(
+                        text = "History ($historyCount)",
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = colors.textSecondary,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                    )
+                }
+            }
+            BondingStatusBadge(status = status)
+        }
     }
 }
 
@@ -569,54 +643,13 @@ private fun UrlSourceCard(
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                text = "DOWNLOAD SOURCE",
-                style = MaterialTheme.typography.labelSmall,
-                fontWeight = FontWeight.Bold,
-                color = colors.textTertiary,
-                letterSpacing = 0.8.sp
-            )
-
-            if (isEditable) {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Surface(
-                        color = colors.accentPrimary.copy(alpha = 0.14f),
-                        shape = RoundedCornerShape(8.dp),
-                        border = BorderStroke(1.dp, colors.accentPrimary.copy(alpha = 0.35f)),
-                        modifier = Modifier.clickable(onClick = onPaste)
-                    ) {
-                        Text(
-                            text = "Paste",
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = colors.accentPrimary,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
-                        )
-                    }
-                    if (inputUrl.isNotEmpty()) {
-                        Surface(
-                            color = colors.surfaceElevated,
-                            shape = RoundedCornerShape(8.dp),
-                            border = BorderStroke(1.dp, colors.borderSubtle),
-                            modifier = Modifier.clickable(onClick = onClear)
-                        ) {
-                            Text(
-                                text = "Clear",
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = colors.textSecondary,
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
-                            )
-                        }
-                    }
-                }
-            }
-        }
+        Text(
+            text = "DOWNLOAD SOURCE",
+            style = MaterialTheme.typography.labelSmall,
+            fontWeight = FontWeight.Bold,
+            color = colors.textTertiary,
+            letterSpacing = 0.8.sp
+        )
 
         OutlinedTextField(
             value = inputUrl,
@@ -627,6 +660,48 @@ private fun UrlSourceCard(
                     color = colors.textTertiary,
                     fontSize = 14.sp
                 )
+            },
+            trailingIcon = if (isEditable) {
+                {
+                    Row(
+                        modifier = Modifier.padding(end = 8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        if (inputUrl.isNotEmpty()) {
+                            Surface(
+                                color = colors.surfaceCard,
+                                shape = RoundedCornerShape(50),
+                                border = BorderStroke(1.dp, colors.borderSubtle),
+                                modifier = Modifier.clickable(onClick = onClear)
+                            ) {
+                                Text(
+                                    text = "Clear",
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = colors.textSecondary,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                                )
+                            }
+                        }
+                        Surface(
+                            color = colors.accentPrimary.copy(alpha = 0.14f),
+                            shape = RoundedCornerShape(50),
+                            border = BorderStroke(1.dp, colors.accentPrimary.copy(alpha = 0.35f)),
+                            modifier = Modifier.clickable(onClick = onPaste)
+                        ) {
+                            Text(
+                                text = "Paste",
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = colors.accentPrimary,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                            )
+                        }
+                    }
+                }
+            } else {
+                null
             },
             modifier = Modifier.fillMaxWidth(),
             singleLine = true,
@@ -754,18 +829,26 @@ private fun NetworkChannelsSection(
                 }
             }
 
+            val wifiPillInteraction = remember { MutableInteractionSource() }
+            val wifiPillScale = rememberPressScale(wifiPillInteraction)
             Surface(
                 color = colors.surfaceElevated,
-                shape = RoundedCornerShape(8.dp),
+                shape = RoundedCornerShape(50),
                 border = BorderStroke(1.dp, colors.borderSubtle),
-                modifier = Modifier.clickable(onClick = onOpenSecondaryWifi)
+                modifier = Modifier
+                    .scale(wifiPillScale)
+                    .clickable(
+                        interactionSource = wifiPillInteraction,
+                        indication = null,
+                        onClick = onOpenSecondaryWifi
+                    )
             ) {
                 Text(
                     text = "+ 2nd Wi-Fi",
                     fontSize = 11.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = colors.accentPrimary,
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp)
                 )
             }
         }
@@ -830,9 +913,9 @@ private fun ErrorRecoveryBanner(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
+            .clip(RoundedCornerShape(16.dp))
             .background(colors.accentDanger.copy(alpha = 0.12f))
-            .border(1.dp, colors.accentDanger.copy(alpha = 0.35f), RoundedCornerShape(12.dp))
+            .border(1.dp, colors.accentDanger.copy(alpha = 0.35f), RoundedCornerShape(16.dp))
             .padding(horizontal = 14.dp, vertical = 12.dp),
         horizontalArrangement = Arrangement.spacedBy(10.dp),
         verticalAlignment = Alignment.CenterVertically
@@ -902,12 +985,16 @@ private fun ActionControls(
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 if (!hasNewCompletedUrl) {
+                    val openInteraction = remember { MutableInteractionSource() }
+                    val newInteraction = remember { MutableInteractionSource() }
                     Button(
                         onClick = onOpenFile,
+                        interactionSource = openInteraction,
                         modifier = Modifier
                             .weight(1.3f)
-                            .height(52.dp),
-                        shape = RoundedCornerShape(12.dp),
+                            .height(52.dp)
+                            .scale(rememberPressScale(openInteraction)),
+                        shape = RoundedCornerShape(50),
                         contentPadding = PaddingValues(horizontal = 14.dp),
                         colors = ButtonDefaults.buttonColors(
                             containerColor = colors.accentActive,
@@ -930,10 +1017,12 @@ private fun ActionControls(
 
                     OutlinedButton(
                         onClick = onNewDownload,
+                        interactionSource = newInteraction,
                         modifier = Modifier
                             .weight(1f)
-                            .height(52.dp),
-                        shape = RoundedCornerShape(12.dp),
+                            .height(52.dp)
+                            .scale(rememberPressScale(newInteraction)),
+                        shape = RoundedCornerShape(50),
                         contentPadding = PaddingValues(horizontal = 12.dp),
                         colors = ButtonDefaults.outlinedButtonColors(
                             containerColor = colors.surfaceElevated,
@@ -950,12 +1039,16 @@ private fun ActionControls(
                         )
                     }
                 } else {
+                    val startNewInteraction = remember { MutableInteractionSource() }
+                    val openInteraction = remember { MutableInteractionSource() }
                     Button(
                         onClick = onToggleDownload,
+                        interactionSource = startNewInteraction,
                         modifier = Modifier
                             .weight(1.3f)
-                            .height(52.dp),
-                        shape = RoundedCornerShape(12.dp),
+                            .height(52.dp)
+                            .scale(rememberPressScale(startNewInteraction)),
+                        shape = RoundedCornerShape(50),
                         contentPadding = PaddingValues(horizontal = 14.dp),
                         colors = ButtonDefaults.buttonColors(
                             containerColor = colors.accentPrimary,
@@ -973,10 +1066,12 @@ private fun ActionControls(
 
                     OutlinedButton(
                         onClick = onOpenFile,
+                        interactionSource = openInteraction,
                         modifier = Modifier
                             .weight(1f)
-                            .height(52.dp),
-                        shape = RoundedCornerShape(12.dp),
+                            .height(52.dp)
+                            .scale(rememberPressScale(openInteraction)),
+                        shape = RoundedCornerShape(50),
                         contentPadding = PaddingValues(horizontal = 12.dp),
                         colors = ButtonDefaults.outlinedButtonColors(
                             containerColor = colors.surfaceElevated,
@@ -1016,12 +1111,15 @@ private fun ActionControls(
                     else -> colors.accentPrimary
                 }
 
+                val primaryInteraction = remember { MutableInteractionSource() }
                 Button(
                     onClick = onToggleDownload,
+                    interactionSource = primaryInteraction,
                     modifier = Modifier
                         .weight(1f)
-                        .height(52.dp),
-                    shape = RoundedCornerShape(12.dp),
+                        .height(52.dp)
+                        .scale(rememberPressScale(primaryInteraction)),
+                    shape = RoundedCornerShape(50),
                     enabled = canStart || status == Status.DOWNLOADING || status == Status.PAUSED,
                     colors = ButtonDefaults.buttonColors(
                         containerColor = primaryContainer,
@@ -1038,12 +1136,15 @@ private fun ActionControls(
                 }
 
                 if (status == Status.DOWNLOADING || status == Status.PAUSED) {
+                    val cancelInteraction = remember { MutableInteractionSource() }
                     OutlinedButton(
                         onClick = onCancelDownload,
+                        interactionSource = cancelInteraction,
                         modifier = Modifier
                             .width(104.dp)
-                            .height(52.dp),
-                        shape = RoundedCornerShape(12.dp),
+                            .height(52.dp)
+                            .scale(rememberPressScale(cancelInteraction)),
+                        shape = RoundedCornerShape(50),
                         contentPadding = PaddingValues(horizontal = 12.dp),
                         colors = ButtonDefaults.outlinedButtonColors(contentColor = colors.accentDanger),
                         border = BorderStroke(1.dp, colors.accentDanger.copy(alpha = 0.5f))
@@ -1565,9 +1666,9 @@ private fun RecentDownloadsSection(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(colors.surfaceCard)
-                        .border(1.dp, colors.borderSubtle, RoundedCornerShape(14.dp))
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(colors.surfaceElevated)
+                        .border(1.dp, colors.borderSubtle, RoundedCornerShape(16.dp))
                         .clickable { onOpenItem(item) }
                         .padding(horizontal = 14.dp, vertical = 12.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -1602,7 +1703,7 @@ private fun RecentDownloadsSection(
 
                     Surface(
                         color = colors.accentActive.copy(alpha = 0.14f),
-                        shape = RoundedCornerShape(8.dp),
+                        shape = RoundedCornerShape(50),
                         border = BorderStroke(1.dp, colors.accentActive.copy(alpha = 0.35f)),
                         modifier = Modifier.clickable { onOpenItem(item) }
                     ) {
@@ -1616,8 +1717,8 @@ private fun RecentDownloadsSection(
                     }
 
                     Surface(
-                        color = colors.surfaceElevated,
-                        shape = RoundedCornerShape(8.dp),
+                        color = colors.surfaceCard,
+                        shape = RoundedCornerShape(50),
                         border = BorderStroke(1.dp, colors.borderSubtle),
                         modifier = Modifier.clickable { onRemoveItem(item.id) }
                     ) {
