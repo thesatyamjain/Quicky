@@ -20,6 +20,8 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Set up JDK 17
         uses: actions/setup-java@v4
@@ -72,15 +74,58 @@ jobs:
 
       - name: Collect release artifacts & SHA-256 checksums
         run: |
+          TAG="${{ github.event.inputs.tag || github.ref_name }}"
           mkdir -p dist
-          cp app/build/outputs/apk/release/app-release.apk dist/Quicky-release.apk
-          cp app/build/outputs/apk/debug/app-debug.apk dist/Quicky-debug.apk
+          cp app/build/outputs/apk/release/app-release.apk "dist/Quicky-$TAG.apk"
+          cp app/build/outputs/apk/debug/app-debug.apk "dist/Quicky-$TAG-debug.apk"
           (cd dist && sha256sum *.apk > SHA256SUMS.txt)
+
+      - name: Generate Release Notes
+        run: |
+          TAG="${{ github.event.inputs.tag || github.ref_name }}"
+          VERSION_CLEAN="${TAG#v}"
+
+          echo "## Quicky $TAG" > release_notes.md
+          echo "" >> release_notes.md
+
+          if [ -f CHANGELOG.md ] && grep -q "## \[$VERSION_CLEAN\]" CHANGELOG.md; then
+            echo "Extracting release notes from CHANGELOG.md for $VERSION_CLEAN..."
+            awk "/## \[$VERSION_CLEAN\]/{flag=1;next}/## \[/{flag=0}flag" CHANGELOG.md >> release_notes.md
+          else
+            echo "### What's Changed" >> release_notes.md
+            PREV_TAG=$(git describe --tags --abbrev=0 "${TAG}^" 2>/dev/null || echo "")
+            if [ -n "$PREV_TAG" ]; then
+              git log "$PREV_TAG..$TAG" --pretty=format:"* %s (%h)" >> release_notes.md
+            else
+              git log -n 15 --pretty=format:"* %s (%h)" >> release_notes.md
+            fi
+            echo "" >> release_notes.md
+          fi
+
+          echo "" >> release_notes.md
+          echo "---" >> release_notes.md
+          echo "### Binary Integrity & Checksums" >> release_notes.md
+          echo "| File | Size | SHA-256 Checksum |" >> release_notes.md
+          echo "|:---|:---|:---|" >> release_notes.md
+          for file in dist/*.apk; do
+            if [ -f "$file" ]; then
+              fname=$(basename "$file")
+              fsize=$(ls -lh "$file" | awk '{print $5}')
+              fhash=$(sha256sum "$file" | awk '{print $1}')
+              echo "| \`$fname\` | $fsize | \`$fhash\` |" >> release_notes.md
+            fi
+          done
+
+          echo "" >> release_notes.md
+          echo "---" >> release_notes.md
+          echo "### Installation Instructions" >> release_notes.md
+          echo "1. Download \`Quicky-$TAG.apk\` directly to your Android device." >> release_notes.md
+          echo "2. Open the APK file to install. If prompted by Android, grant **\"Install unknown apps\"** permission for your browser or file manager." >> release_notes.md
 
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ github.event.inputs.tag || github.ref_name }}
           name: Quicky ${{ github.event.inputs.tag || github.ref_name }}
-          generate_release_notes: true
+          body_path: release_notes.md
           files: dist/*
