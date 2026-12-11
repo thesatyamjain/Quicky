@@ -97,4 +97,28 @@ class QuickyUnitTest {
         assertFalse(OtaUpdater.isNewerVersion("v1.0.0", "1.0.0"))
         assertFalse(OtaUpdater.isNewerVersion("0.9.9", "1.0.0"))
     }
+
+    @Test
+    fun otaUpdater_selectReleaseApkAsset_prefersReleaseOverDebug() {
+        val assets = listOf(
+            GitHubAsset("SHA256SUMS.txt", "https://example.com/SHA256SUMS.txt", 128),
+            GitHubAsset("Quicky-v0.1.1-debug.apk", "https://example.com/debug.apk", 10_000),
+            GitHubAsset("Quicky-v0.1.1.apk", "https://example.com/release.apk", 8_000)
+        )
+        val picked = OtaUpdater.selectReleaseApkAsset(assets)
+        assertEquals("Quicky-v0.1.1.apk", picked?.name)
+    }
+
+    @Test
+    fun otaUpdater_parseSha256ForAsset_extractsMatchingHash() {
+        val sample = """
+            aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa  Quicky-v0.1.1-debug.apk
+            0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef *Quicky-v0.1.1.apk
+        """.trimIndent()
+        assertEquals(
+            "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+            OtaUpdater.parseSha256ForAsset(sample, "Quicky-v0.1.1.apk")
+        )
+        assertNull(OtaUpdater.parseSha256ForAsset(sample, "Missing.apk"))
+    }
 }

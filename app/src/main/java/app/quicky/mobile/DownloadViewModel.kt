@@ -78,7 +78,12 @@ class DownloadViewModel : ViewModel() {
             _otaState.value = OtaState.Downloading(info, 0f)
             try {
                 val client = QuickyApplication.instance.bondingManager.defaultClient
-                val apkFile = OtaUpdater.downloadUpdateApk(context.applicationContext, info.apkUrl, client) { p ->
+                val apkFile = OtaUpdater.downloadUpdateApk(
+                    context = context.applicationContext,
+                    apkUrl = info.apkUrl,
+                    client = client,
+                    expectedSha256 = info.expectedSha256
+                ) { p ->
                     _otaState.value = OtaState.Downloading(info, p)
                 }
                 val launched = OtaUpdater.installApkOrRequestPermission(context, apkFile)

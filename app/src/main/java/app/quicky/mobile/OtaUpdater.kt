@@ -15,6 +15,7 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.File
 import java.io.IOException
+import java.security.MessageDigest
 
 @Serializable
 data class GitHubAsset(
@@ -35,7 +36,8 @@ data class UpdateInfo(
     val latestVersion: String,
     val releaseNotes: String,
     val apkUrl: String,
-    val apkSize: Long
+    val apkSize: Long,
+    val expectedSha256: String? = null
 )
 
 sealed interface OtaState {
@@ -76,6 +78,35 @@ object OtaUpdater {
         return false
     }
 
+    fun selectReleaseApkAsset(assets: List<GitHubAsset>): GitHubAsset? {
+        return assets.firstOrNull {
+            it.name.equals("Quicky-release.apk", ignoreCase = true)
+        } ?: assets.firstOrNull {
+            it.name.endsWith(".apk", ignoreCase = true) &&
+                !it.name.contains("debug", ignoreCase = true) &&
+                !it.name.contains("unsigned", ignoreCase = true)
+        } ?: assets.firstOrNull {
+            it.name.endsWith(".apk", ignoreCase = true)
+        }
+    }
+
+    fun parseSha256ForAsset(checksumText: String, assetName: String): String? {
+        for (rawLine in checksumText.lineSequence()) {
+            val line = rawLine.trim()
+            if (line.isEmpty()) continue
+            val parts = line.split(Regex("""\s+"""), limit = 2)
+            if (parts.size != 2) continue
+            val hash = parts[0].trim()
+            val file = parts[1].trim().removePrefix("*").substringAfterLast("/")
+            if (hash.length == 64 && hash.all { it in '0'..'9' || it in 'a'..'f' || it in 'A'..'F' } &&
+                file.equals(assetName, ignoreCase = true)
+            ) {
+                return hash.lowercase()
+            }
+        }
+        return null
+    }
+
     suspend fun checkForUpdate(
         repo: String,
         currentVersion: String,
@@ -98,21 +129,29 @@ object OtaUpdater {
             val release = json.decodeFromString(GitHubRelease.serializer(), body)
             if (!isNewerVersion(release.tagName, currentVersion)) return@withContext null
 
-            val apkAsset = release.assets.firstOrNull {
-                it.name.equals("Quicky-release.apk", ignoreCase = true)
-            } ?: release.assets.firstOrNull {
-                it.name.endsWith(".apk", ignoreCase = true) &&
-                    !it.name.contains("debug", ignoreCase = true) &&
-                    !it.name.contains("unsigned", ignoreCase = true)
-            } ?: release.assets.firstOrNull {
-                it.name.endsWith(".apk", ignoreCase = true)
-            } ?: return@withContext null
+            val apkAsset = selectReleaseApkAsset(release.assets) ?: return@withContext null
+            val checksumAsset = release.assets.firstOrNull {
+                it.name.equals("SHA256SUMS.txt", ignoreCase = true)
+            }
+            val expectedSha256 = checksumAsset?.let { asset ->
+                try {
+                    val sumReq = Request.Builder().url(asset.downloadUrl).build()
+                    client.newCall(sumReq).execute().use { sumRes ->
+                        if (sumRes.isSuccessful) {
+                            sumRes.body?.string()?.let { parseSha256ForAsset(it, apkAsset.name) }
+                        } else null
+                    }
+                } catch (_: Exception) {
+                    null
+                }
+            }
 
             UpdateInfo(
                 latestVersion = release.tagName.removePrefix("v").removePrefix("V"),
                 releaseNotes = release.body.trim(),
                 apkUrl = apkAsset.downloadUrl,
-                apkSize = apkAsset.size
+                apkSize = apkAsset.size,
+                expectedSha256 = expectedSha256
             )
         }
     }
@@ -121,10 +160,12 @@ object OtaUpdater {
         context: Context,
         apkUrl: String,
         client: OkHttpClient,
+        expectedSha256: String? = null,
         onProgress: (Float) -> Unit
     ): File = withContext(Dispatchers.IO) {
         val target = File(context.filesDir, "quicky-update.apk")
         val temp = File(context.filesDir, "quicky-update.apk.tmp")
+        val digest = MessageDigest.getInstance("SHA-256")
         val req = Request.Builder().url(apkUrl).build()
         client.newCall(req).execute().use { res ->
             if (!res.isSuccessful) throw IOException("Update download HTTP ${res.code}")
@@ -136,11 +177,19 @@ object OtaUpdater {
                 var read: Int
                 while (stream.read(buf).also { read = it } != -1) {
                     out.write(buf, 0, read)
+                    digest.update(buf, 0, read)
                     downloaded += read
                     if (total > 0) {
                         onProgress((downloaded.toFloat() / total).coerceIn(0f, 1f))
                     }
                 }
+            }
+        }
+        if (expectedSha256 != null) {
+            val actualHex = digest.digest().joinToString("") { "%02x".format(it) }
+            if (!actualHex.equals(expectedSha256, ignoreCase = true)) {
+                temp.delete()
+                throw IOException("Update checksum verification failed")
             }
         }
         if (target.exists()) target.delete()
