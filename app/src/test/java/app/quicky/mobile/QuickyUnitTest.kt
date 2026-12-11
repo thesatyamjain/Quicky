@@ -88,4 +88,13 @@ class QuickyUnitTest {
         assertTrue(afterClear.isEmpty())
         assertTrue(store.load().isEmpty())
     }
+
+    @Test
+    fun otaUpdater_isNewerVersion_handlesSemverAndVPrefix() {
+        assertTrue(OtaUpdater.isNewerVersion("v1.0.1", "1.0.0"))
+        assertTrue(OtaUpdater.isNewerVersion("v1.10.0", "v1.2.0"))
+        assertTrue(OtaUpdater.isNewerVersion("2.0.0", "1.9.9"))
+        assertFalse(OtaUpdater.isNewerVersion("v1.0.0", "1.0.0"))
+        assertFalse(OtaUpdater.isNewerVersion("0.9.9", "1.0.0"))
+    }
 }

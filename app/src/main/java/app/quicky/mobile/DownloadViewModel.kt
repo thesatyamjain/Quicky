@@ -7,7 +7,11 @@ import android.webkit.MimeTypeMap
 import android.widget.Toast
 import androidx.core.content.FileProvider
 import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
 import java.io.File
 
 enum class Status { IDLE, DOWNLOADING, PAUSED, COMPLETED, ERROR }
@@ -34,6 +38,60 @@ class DownloadViewModel : ViewModel() {
     val disabledInterfaces: StateFlow<Set<String>> = repository.disabledInterfaces
     val history: StateFlow<List<DownloadHistoryItem>> = repository.history
     val isDualWifiSupported: Boolean = repository.isDualWifiSupported
+
+    private val _otaState = MutableStateFlow<OtaState>(OtaState.Idle)
+    val otaState: StateFlow<OtaState> = _otaState.asStateFlow()
+
+    init {
+        checkForUpdates(manual = false)
+    }
+
+    fun checkForUpdates(manual: Boolean = true) {
+        if (_otaState.value is OtaState.Checking || _otaState.value is OtaState.Downloading) return
+        viewModelScope.launch {
+            if (manual) _otaState.value = OtaState.Checking
+            try {
+                val app = QuickyApplication.instance
+                val current = OtaUpdater.currentVersionName(app)
+                val info = OtaUpdater.checkForUpdate(
+                    repo = OtaUpdater.DEFAULT_GITHUB_REPO,
+                    currentVersion = current,
+                    client = app.bondingManager.defaultClient
+                )
+                _otaState.value = when {
+                    info != null -> OtaState.Available(info)
+                    manual -> OtaState.UpToDate
+                    else -> OtaState.Idle
+                }
+            } catch (e: Exception) {
+                if (manual) {
+                    _otaState.value = OtaState.Error(e.localizedMessage ?: "Update check failed")
+                }
+            }
+        }
+    }
+
+    fun installUpdate(context: Context) {
+        val current = _otaState.value
+        val info = (current as? OtaState.Available)?.info ?: return
+        viewModelScope.launch {
+            _otaState.value = OtaState.Downloading(info, 0f)
+            try {
+                val client = QuickyApplication.instance.bondingManager.defaultClient
+                val apkFile = OtaUpdater.downloadUpdateApk(context.applicationContext, info.apkUrl, client) { p ->
+                    _otaState.value = OtaState.Downloading(info, p)
+                }
+                val launched = OtaUpdater.installApkOrRequestPermission(context, apkFile)
+                _otaState.value = if (launched) OtaState.Idle else OtaState.Available(info)
+            } catch (e: Exception) {
+                _otaState.value = OtaState.Error(e.localizedMessage ?: "Update download failed")
+            }
+        }
+    }
+
+    fun dismissUpdate() {
+        _otaState.value = OtaState.Idle
+    }
 
     fun getAvailableWifiNetworks(): List<ScannedWifi> = repository.getAvailableWifiNetworks()
 

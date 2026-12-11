@@ -92,6 +92,8 @@ import androidx.compose.ui.unit.sp
 import app.quicky.mobile.DownloadHistoryItem
 import app.quicky.mobile.DownloadViewModel
 import app.quicky.mobile.InterfaceMetrics
+import app.quicky.mobile.OtaState
+import app.quicky.mobile.OtaUpdater
 import app.quicky.mobile.Status
 import app.quicky.mobile.extractFileName
 import app.quicky.mobile.ui.components.BondingStatusBadge
@@ -122,6 +124,7 @@ fun QuickyScreen(
     val connectedInterfaces by viewModel.connectedInterfaces.collectAsState()
     val disabledInterfaces by viewModel.disabledInterfaces.collectAsState()
     val history by viewModel.history.collectAsState()
+    val otaState by viewModel.otaState.collectAsState()
 
     var inputUrl by remember { mutableStateOf("") }
     var selectedCapMb by remember { mutableStateOf<Long?>(500L) }
@@ -262,6 +265,24 @@ fun QuickyScreen(
                 status = state.status
             )
 
+            AnimatedVisibility(
+                visible = otaState !is OtaState.Idle,
+                enter = fadeIn() + expandVertically(),
+                exit = fadeOut() + shrinkVertically()
+            ) {
+                OtaUpdateBanner(
+                    otaState = otaState,
+                    onUpdateNow = {
+                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                        viewModel.installUpdate(context)
+                    },
+                    onDismiss = {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        viewModel.dismissUpdate()
+                    }
+                )
+            }
+
             ThroughputSparklineCard(
                 status = state.status,
                 combinedSpeed = state.totalSpeed,
@@ -396,7 +417,30 @@ fun QuickyScreen(
                 )
             }
 
-            Spacer(modifier = Modifier.height(4.dp))
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 4.dp, bottom = 8.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "Quicky v${OtaUpdater.currentVersionName(context)}",
+                    fontSize = 11.sp,
+                    color = colors.textTertiary,
+                    fontWeight = FontWeight.Medium
+                )
+                Text(
+                    text = if (otaState is OtaState.Checking) "Checking..." else "Check for Updates",
+                    fontSize = 11.sp,
+                    color = colors.accentPrimary,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.clickable(enabled = otaState !is OtaState.Checking && otaState !is OtaState.Downloading) {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        viewModel.checkForUpdates(manual = true)
+                    }
+                )
+            }
         }
     }
 
@@ -1630,5 +1674,128 @@ private fun formatEta(seconds: Long): String {
         }
         mins > 0L -> "ETA ${mins}m ${secs}s"
         else -> "ETA ${secs}s"
+    }
+}
+
+@Composable
+private fun OtaUpdateBanner(
+    otaState: OtaState,
+    onUpdateNow: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val colors = QuickyTheme.colors
+    val accent = when (otaState) {
+        is OtaState.Available, is OtaState.Downloading -> colors.accentPrimary
+        is OtaState.UpToDate -> colors.accentActive
+        is OtaState.Error -> colors.accentDanger
+        is OtaState.Checking, OtaState.Idle -> colors.textSecondary
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .background(colors.surfaceCard)
+            .border(1.dp, accent.copy(alpha = 0.4f), RoundedCornerShape(14.dp))
+            .padding(14.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = when (otaState) {
+                        is OtaState.Available -> "Update Available • v${otaState.info.latestVersion}"
+                        is OtaState.Downloading -> "Downloading Update • ${(otaState.progress * 100).toInt()}%"
+                        is OtaState.UpToDate -> "You're on the latest version"
+                        is OtaState.Checking -> "Checking GitHub Releases..."
+                        is OtaState.Error -> "Update check failed"
+                        OtaState.Idle -> ""
+                    },
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = colors.textPrimary
+                )
+                val subtitle = when (otaState) {
+                    is OtaState.Available -> if (otaState.info.apkSize > 0L) {
+                        "${formatHistoryBytes(otaState.info.apkSize)} • Ready to install"
+                    } else {
+                        "New GitHub Release ready"
+                    }
+                    is OtaState.Error -> otaState.message
+                    else -> null
+                }
+                if (subtitle != null) {
+                    Text(
+                        text = subtitle,
+                        fontSize = 11.sp,
+                        color = colors.textSecondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+
+            if (otaState is OtaState.Available) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Surface(
+                        color = colors.surfaceElevated,
+                        shape = RoundedCornerShape(8.dp),
+                        border = BorderStroke(1.dp, colors.borderSubtle),
+                        modifier = Modifier.clickable(onClick = onDismiss)
+                    ) {
+                        Text(
+                            text = "Later",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = colors.textSecondary,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                        )
+                    }
+                    Surface(
+                        color = colors.accentPrimary,
+                        shape = RoundedCornerShape(8.dp),
+                        modifier = Modifier.clickable(onClick = onUpdateNow)
+                    ) {
+                        Text(
+                            text = "Update",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = Color.White,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                        )
+                    }
+                }
+            } else if (otaState is OtaState.UpToDate || otaState is OtaState.Error) {
+                Text(
+                    text = "Dismiss",
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = colors.textSecondary,
+                    modifier = Modifier.clickable(onClick = onDismiss)
+                )
+            }
+        }
+
+        if (otaState is OtaState.Downloading) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(4.dp)
+                    .clip(RoundedCornerShape(2.dp))
+                    .background(colors.surfaceElevated)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth(otaState.progress.coerceIn(0f, 1f))
+                        .height(4.dp)
+                        .clip(RoundedCornerShape(2.dp))
+                        .background(colors.accentPrimary)
+                )
+            }
+        }
     }
 }
