@@ -108,7 +108,7 @@ class NetworkBondingManager(context: Context) {
         onResult: (Boolean, String?) -> Unit
     ) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU || !isDualWifiSupported()) {
-            onResult(false, "Device hardware/ROM does not support Dual-STA Multi-Internet Wi-Fi (Android 13+)")
+            onResult(false, "Your phone doesn't support connecting to two Wi-Fi networks at once (Android 13+)")
             return
         }
 

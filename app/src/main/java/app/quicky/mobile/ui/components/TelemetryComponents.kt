@@ -83,11 +83,11 @@ fun BondingStatusBadge(
 ) {
     val colors = QuickyTheme.colors
     val (label, accent) = when (status) {
-        Status.IDLE -> "Standby" to colors.textSecondary
-        Status.DOWNLOADING -> "Bonding" to colors.accentActive
+        Status.IDLE -> "Ready" to colors.textSecondary
+        Status.DOWNLOADING -> "Downloading" to colors.accentActive
         Status.PAUSED -> "Paused" to colors.accentPaused
-        Status.COMPLETED -> "Complete" to colors.accentPrimary
-        Status.ERROR -> "Error" to colors.accentDanger
+        Status.COMPLETED -> "Done" to colors.accentPrimary
+        Status.ERROR -> "Failed" to colors.accentDanger
     }
 
     val containerColor = if (status == Status.IDLE) {
@@ -197,11 +197,11 @@ fun ThroughputSparklineCard(
     }
 
     val statusSubtitle = etaText ?: when (status) {
-        Status.IDLE -> "Ready to bond active radios"
-        Status.DOWNLOADING -> "Multi-interface stream active"
-        Status.PAUSED -> "Transfer paused"
-        Status.COMPLETED -> "Transfer verified and saved"
-        Status.ERROR -> "Transfer interrupted"
+        Status.IDLE -> "Ready to download"
+        Status.DOWNLOADING -> "Combining active connections"
+        Status.PAUSED -> "Download paused"
+        Status.COMPLETED -> "Download complete"
+        Status.ERROR -> "Download failed"
     }
 
     val infiniteTransition = rememberInfiniteTransition(label = "sparkline_tip_glow")
@@ -610,10 +610,10 @@ fun ChannelTelemetryCard(
         // Total MB transferred + share percentage + proportional bar
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             val streamStatusText = when {
-                !isSelected -> "Excluded • ${formatBytes(bytesReceived)}"
+                !isSelected -> "Turned off • ${formatBytes(bytesReceived)}"
                 !isActive && streams == 0 && !statusNote.isNullOrBlank() -> statusNote
-                !isActive && streams == 0 -> "Standby • ${formatBytes(bytesReceived)}"
-                else -> "$streams ${if (streams == 1) "stream" else "streams"} • ${formatBytes(bytesReceived)}"
+                !isActive && streams == 0 -> "Waiting • ${formatBytes(bytesReceived)}"
+                else -> "$streams ${if (streams == 1) "part" else "parts"} • ${formatBytes(bytesReceived)}"
             }
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -740,9 +740,9 @@ fun DataCapSegmentedBar(
 
 private enum class ChannelKind(val displayName: String) {
     WIFI("Wi-Fi"),
-    CELLULAR("5G / Cellular"),
-    ETHERNET("USB-C Ethernet"),
-    WIFI_2("Wi-Fi #2")
+    CELLULAR("Mobile Data"),
+    ETHERNET("Ethernet"),
+    WIFI_2("2nd Wi-Fi")
 }
 
 private fun resolveChannelKind(key: String): ChannelKind = when (key.uppercase(Locale.US)) {

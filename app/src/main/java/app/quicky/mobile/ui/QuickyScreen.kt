@@ -560,11 +560,11 @@ private fun HeaderSection(
     val colors = QuickyTheme.colors
     val subtitle = when {
         totalChannelCount > 0 ->
-            "$activeChannelCount of $totalChannelCount active ${if (totalChannelCount == 1) "channel" else "channels"}"
+            "$activeChannelCount of $totalChannelCount ${if (totalChannelCount == 1) "connection" else "connections"} active"
         status == Status.IDLE && readyChannelCount > 0 ->
-            "$readyChannelCount ${if (readyChannelCount == 1) "radio" else "radios"} ready to bond"
-        status == Status.DOWNLOADING -> "Bonding active radios"
-        else -> "Multi-interface bonded engine"
+            "$readyChannelCount ${if (readyChannelCount == 1) "connection" else "connections"} ready"
+        status == Status.DOWNLOADING -> "Combining active connections"
+        else -> "Fast multi-network downloader"
     }
 
     Row(
@@ -667,7 +667,7 @@ private fun UrlSourceCard(
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Text(
-            text = "Download Source",
+            text = "Download Link",
             fontSize = 13.sp,
             fontWeight = FontWeight.SemiBold,
             color = colors.textSecondary,
@@ -837,7 +837,7 @@ private fun NetworkChannelsSection(
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Text(
-                    text = "Network Channels",
+                    text = "Connections",
                     fontSize = 13.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = colors.textSecondary,
@@ -845,7 +845,7 @@ private fun NetworkChannelsSection(
                 )
                 if (toggleEnabled) {
                     Text(
-                        text = "Tap to toggle",
+                        text = "Tap to turn on/off",
                         style = MaterialTheme.typography.labelSmall,
                         color = colors.textTertiary
                     )
@@ -1123,10 +1123,10 @@ private fun ActionControls(
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 val primaryLabel = when (status) {
-                    Status.DOWNLOADING -> "Pause Transfer"
-                    Status.PAUSED -> "Resume Transfer"
-                    Status.ERROR -> "Retry Download"
-                    Status.IDLE, Status.COMPLETED -> "Start Bonded Download"
+                    Status.DOWNLOADING -> "Pause"
+                    Status.PAUSED -> "Resume"
+                    Status.ERROR -> "Try Again"
+                    Status.IDLE, Status.COMPLETED -> "Download"
                 }
 
                 val primaryContainer = when (status) {
@@ -1224,13 +1224,13 @@ private fun SecondaryWifiSheetContent(
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(
-                text = "Secondary Wi-Fi (Dual-STA)",
+                text = "Connect a 2nd Wi-Fi",
                 style = MaterialTheme.typography.titleLarge,
                 fontWeight = FontWeight.Bold,
                 color = colors.textPrimary
             )
             Text(
-                text = "Bond a second Wi-Fi radio alongside your primary interface.",
+                text = "Use a second Wi-Fi network alongside your main connection.",
                 style = MaterialTheme.typography.bodySmall,
                 color = colors.textSecondary
             )
@@ -1246,9 +1246,9 @@ private fun SecondaryWifiSheetContent(
         ) {
             Text(
                 text = if (isDualWifiSupported) {
-                    "Dual-STA Multi-Internet is supported by this device."
+                    "Your phone supports using two Wi-Fi networks at once."
                 } else {
-                    "This device/ROM does not report Dual-STA Multi-Internet support (Android 13+). Connection may be rejected."
+                    "Your phone doesn't support two Wi-Fi networks at the same time (requires Android 13+)."
                 },
                 fontSize = 12.sp,
                 fontWeight = FontWeight.Medium,

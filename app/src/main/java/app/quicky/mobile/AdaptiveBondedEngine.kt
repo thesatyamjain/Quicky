@@ -294,7 +294,7 @@ class AdaptiveBondedEngine(
                             isActive = isConnected && !hitCap,
                             activeStreams = activeWorkers[label]?.get() ?: 0,
                             statusNote = when {
-                                hitCap -> "Cap reached"
+                                hitCap -> "Data limit reached"
                                 !isConnected -> "Reconnecting..."
                                 else -> channelNotes[label]
                             }
@@ -304,7 +304,7 @@ class AdaptiveBondedEngine(
                         updated["CELLULAR"] = InterfaceMetrics(
                             label = "CELLULAR",
                             isActive = false,
-                            statusNote = "Radio unavailable"
+                            statusNote = "Not connected"
                         )
                     }
                     _interfaceMetrics.value = updated
@@ -479,7 +479,7 @@ class AdaptiveBondedEngine(
                                 return
                             }
                             if (res.code == 403 || res.code == 401) {
-                                channelNotes[label] = "Rejected (${res.code} IP-locked)"
+                                channelNotes[label] = "Blocked (${res.code})"
                             }
                             if (!res.isSuccessful) throw IOException("HTTP ${res.code}")
                             val stream = res.body?.byteStream() ?: throw IOException("Null stream")
@@ -607,7 +607,7 @@ class AdaptiveBondedEngine(
                     label = otherKey,
                     isActive = false,
                     activeStreams = 0,
-                    statusNote = "Single-stream (no 206)"
+                    statusNote = "Single connection"
                 )
             }
         }
