@@ -20,7 +20,7 @@ class DownloadService : Service() {
     }
 
     private val scope = CoroutineScope(Dispatchers.Main + SupervisorJob())
-    private val channelId = "quicky_live_downloads"
+    private val channelId = "quicky_live_downloads_v2"
     private val notificationId = 1001
     private var stateJob: Job? = null
     private var wakeLock: PowerManager.WakeLock? = null
@@ -53,6 +53,13 @@ class DownloadService : Service() {
         }
 
         val initialNotification = buildStateNotification(repository.uiState.value, 0L)
+        if (Build.VERSION.SDK_INT >= 36) {
+            val nm = getSystemService(NotificationManager::class.java)
+            android.util.Log.d(
+                "QuickyNowBar",
+                "canPostPromoted=${nm?.canPostPromotedNotifications()}, hasPromotable=${initialNotification.hasPromotableCharacteristics()}"
+            )
+        }
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             startForeground(notificationId, initialNotification, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
@@ -227,17 +234,11 @@ class DownloadService : Service() {
                 .setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE)
                 .setShortCriticalText(shortText)
                 .setStyle(
-                    Notification.ProgressStyle().apply {
-                        if (state.totalBytes > 0L) {
-                            addProgressSegment(Notification.ProgressStyle.Segment(100))
-                            setProgress(progressPct)
-                            setProgressIndeterminate(false)
-                            setStyledByProgress(true)
-                        } else {
-                            setProgressIndeterminate(true)
-                            setStyledByProgress(false)
-                        }
-                    }
+                    Notification.ProgressStyle()
+                        .addProgressSegment(Notification.ProgressStyle.Segment(100))
+                        .setProgress(if (state.totalBytes > 0L) progressPct else 0)
+                        .setProgressIndeterminate(false)
+                        .setStyledByProgress(true)
                 )
                 .addExtras(Bundle().apply {
                     putBoolean("android.requestPromotedOngoing", true)

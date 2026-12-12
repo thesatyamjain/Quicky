@@ -1,7 +1,12 @@
 package app.quicky.mobile.ui
 
 import android.Manifest
+import android.app.NotificationManager
+import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
+import android.os.Build
+import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
@@ -61,6 +66,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -102,6 +108,9 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import app.quicky.mobile.DownloadHistoryItem
 import app.quicky.mobile.DownloadViewModel
 import app.quicky.mobile.InterfaceMetrics
@@ -144,6 +153,27 @@ fun QuickyScreen(
     var useMegabits by remember { mutableStateOf(false) }
     var showWifiSheet by remember { mutableStateOf(false) }
     var showHistorySheet by remember { mutableStateOf(false) }
+    var dismissedLiveBanner by remember { mutableStateOf(false) }
+    var canPostPromoted by remember {
+        mutableStateOf(
+            if (Build.VERSION.SDK_INT >= 36) {
+                context.getSystemService(NotificationManager::class.java)?.canPostPromotedNotifications() == true
+            } else {
+                true
+            }
+        )
+    }
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME && Build.VERSION.SDK_INT >= 36) {
+                canPostPromoted = context.getSystemService(NotificationManager::class.java)
+                    ?.canPostPromotedNotifications() == true
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
     var wifi2Ssid by remember { mutableStateOf("") }
     var wifi2Pass by remember { mutableStateOf("") }
     var wifi2Message by remember { mutableStateOf<String?>(null) }
@@ -300,6 +330,76 @@ fun QuickyScreen(
                         viewModel.dismissUpdate()
                     }
                 )
+            }
+
+            if (Build.VERSION.SDK_INT >= 36 && !canPostPromoted && !dismissedLiveBanner) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(colors.surfaceCard)
+                        .padding(14.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        Text(
+                            text = "Enable Live Notifications",
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = colors.textPrimary
+                        )
+                        Text(
+                            text = "Allow Quicky to show live progress in Samsung Now Bar.",
+                            fontSize = 12.sp,
+                            color = colors.textSecondary
+                        )
+                    }
+                    Surface(
+                        color = colors.accentPrimary,
+                        shape = RoundedCornerShape(50),
+                        modifier = Modifier.clickable {
+                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                            val intent = Intent(Settings.ACTION_APP_NOTIFICATION_PROMOTION_SETTINGS).apply {
+                                putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+                                data = Uri.parse("package:${context.packageName}")
+                            }
+                            runCatching { context.startActivity(intent) }.onFailure {
+                                val fallback = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
+                                    putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+                                }
+                                context.startActivity(fallback)
+                            }
+                        }
+                    ) {
+                        Text(
+                            text = "Enable",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = Color.White,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
+                        )
+                    }
+                    Surface(
+                        color = colors.surfaceElevated,
+                        shape = RoundedCornerShape(50),
+                        modifier = Modifier.clickable {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            dismissedLiveBanner = true
+                        }
+                    ) {
+                        Text(
+                            text = "Later",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = colors.textSecondary,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp)
+                        )
+                    }
+                }
             }
 
             ThroughputSparklineCard(
