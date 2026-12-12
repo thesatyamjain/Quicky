@@ -123,7 +123,12 @@ jobs:
         run: |
           TAG="${{ steps.release_tag.outputs.TAG }}"
           CLEAN_TAG="${TAG#v}"
-          ./gradlew assembleRelease -PversionName="$CLEAN_TAG" -PversionCode="${{ github.run_number }}"
+          CORE="${CLEAN_TAG%%-*}"
+          MAJOR=$(echo "$CORE" | cut -d. -f1)
+          MINOR=$(echo "$CORE" | cut -d. -f2)
+          PATCH=$(echo "$CORE" | cut -d. -f3)
+          VERSION_CODE=$(( ${MAJOR:-0} * 10000 + ${MINOR:-0} * 100 + ${PATCH:-0} ))
+          ./gradlew assembleRelease -PversionName="$CLEAN_TAG" -PversionCode="$VERSION_CODE"
 
       - name: Collect release artifacts & SHA-256 checksums
         run: |
