@@ -16,10 +16,16 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -42,6 +48,7 @@ fun HistoryPage(
     onClearHistory: () -> Unit
 ) {
     val colors = QuickyTheme.colors
+    var showClearDialog by remember { mutableStateOf(false) }
 
     Column(
         modifier = Modifier
@@ -77,7 +84,7 @@ fun HistoryPage(
                     color = colors.surfaceElevated,
                     shape = RoundedCornerShape(50),
                     border = BorderStroke(0.5.dp, colors.borderSubtle),
-                    modifier = Modifier.clickable(onClick = onClearHistory)
+                    modifier = Modifier.clickable { showClearDialog = true }
                 ) {
                     Text(
                         text = "Clear All",
@@ -198,5 +205,47 @@ fun HistoryPage(
                 }
             }
         }
+    }
+
+    if (showClearDialog) {
+        AlertDialog(
+            onDismissRequest = { showClearDialog = false },
+            containerColor = colors.surfaceCard,
+            titleContentColor = colors.textPrimary,
+            textContentColor = colors.textSecondary,
+            title = {
+                Text(
+                    text = "Clear history?",
+                    fontWeight = FontWeight.Bold
+                )
+            },
+            text = {
+                Text(
+                    text = "This removes all ${history.size} items from your history list. Downloaded files on your device won't be deleted."
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showClearDialog = false
+                        onClearHistory()
+                    }
+                ) {
+                    Text(
+                        text = "Clear All",
+                        color = colors.accentDanger,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showClearDialog = false }) {
+                    Text(
+                        text = "Cancel",
+                        color = colors.textSecondary
+                    )
+                }
+            }
+        )
     }
 }

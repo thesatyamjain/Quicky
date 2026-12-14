@@ -147,6 +147,7 @@ fun QuickyScreen(
     val saveableStateHolder = rememberSaveableStateHolder()
 
     var inputUrl by rememberSaveable { mutableStateOf("") }
+    var pendingSharedUrl by rememberSaveable { mutableStateOf<String?>(null) }
     var selectedCapMb by rememberSaveable { mutableStateOf<Long?>(500L) }
     var useMegabits by rememberSaveable { mutableStateOf(false) }
     var showWifiSheet by remember { mutableStateOf(false) }
@@ -237,12 +238,18 @@ fun QuickyScreen(
     LaunchedEffect(sharedUrl, isEditable) {
         if (!sharedUrl.isNullOrBlank()) {
             currentTab = QuickyTab.DOWNLOAD
+            val trimmed = sharedUrl.trim()
             if (isEditable) {
-                val trimmed = sharedUrl.trim()
-                if (state.status == Status.COMPLETED && trimmed != state.sourceUrl.trim()) {
+                if ((state.status == Status.COMPLETED || state.status == Status.ERROR) &&
+                    trimmed != state.sourceUrl.trim()
+                ) {
                     viewModel.resetForNewDownload()
                 }
+                pendingSharedUrl = null
                 inputUrl = trimmed
+                onSharedUrlConsumed()
+            } else {
+                pendingSharedUrl = trimmed
                 onSharedUrlConsumed()
             }
         }
@@ -408,24 +415,44 @@ fun QuickyScreen(
                         otaState = otaState,
                         canPostPromoted = canPostPromoted,
                         dismissedLiveBanner = dismissedLiveBanner,
+                        pendingSharedUrl = pendingSharedUrl,
                         inputUrl = inputUrl,
                         isEditable = isEditable,
                         hasNewCompletedUrl = hasNewCompletedUrl,
                         speedHistory = speedHistory.toList(),
                         etaText = etaText,
                         useMegabits = useMegabits,
-                        onUrlChange = { inputUrl = it },
+                        onUrlChange = {
+                            inputUrl = it
+                            if (state.errorMessage != null) viewModel.clearError()
+                        },
                         onPaste = {
                             focusManager.clearFocus()
                             keyboardController?.hide()
                             clipboard.getText()?.text?.let { pasted ->
                                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                if (state.errorMessage != null) viewModel.clearError()
                                 inputUrl = pasted.trim()
                             }
                         },
                         onClear = {
                             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            if (state.errorMessage != null) viewModel.clearError()
                             inputUrl = ""
+                        },
+                        onReplaceWithShared = {
+                            pendingSharedUrl?.let { nextUrl ->
+                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                viewModel.cancelDownload()
+                                viewModel.resetForNewDownload()
+                                inputUrl = nextUrl
+                                pendingSharedUrl = null
+                                viewModel.toggleDownload(nextUrl, selectedCapMb)
+                            }
+                        },
+                        onDismissPendingShared = {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            pendingSharedUrl = null
                         },
                         onToggleSpeedUnit = { useMegabits = !useMegabits },
                         onToggleDownload = {

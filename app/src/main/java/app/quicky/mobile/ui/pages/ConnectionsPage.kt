@@ -99,6 +99,26 @@ fun ConnectionsPage(
             )
         }
 
+        if (enabledCount == 0 || connectedInterfaces.isEmpty()) {
+            val warningText = if (enabledCount == 0) {
+                "All connections are turned off. Tap any card below to turn it back on."
+            } else {
+                "No internet connection detected. Connect to Wi-Fi or turn on mobile data."
+            }
+            Text(
+                text = warningText,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Medium,
+                color = colors.accentPaused,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(colors.accentPaused.copy(alpha = 0.12f))
+                    .border(0.5.dp, colors.accentPaused.copy(alpha = 0.35f), RoundedCornerShape(16.dp))
+                    .padding(horizontal = 14.dp, vertical = 12.dp)
+            )
+        }
+
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             channelKeys.chunked(2).forEach { rowKeys ->
                 Row(

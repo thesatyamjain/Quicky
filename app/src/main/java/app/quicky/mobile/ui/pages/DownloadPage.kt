@@ -82,6 +82,7 @@ fun DownloadPage(
     otaState: OtaState,
     canPostPromoted: Boolean,
     dismissedLiveBanner: Boolean,
+    pendingSharedUrl: String?,
     inputUrl: String,
     isEditable: Boolean,
     hasNewCompletedUrl: Boolean,
@@ -91,6 +92,8 @@ fun DownloadPage(
     onUrlChange: (String) -> Unit,
     onPaste: () -> Unit,
     onClear: () -> Unit,
+    onReplaceWithShared: () -> Unit,
+    onDismissPendingShared: () -> Unit,
     onToggleSpeedUnit: () -> Unit,
     onToggleDownload: () -> Unit,
     onNewDownload: () -> Unit,
@@ -248,6 +251,70 @@ fun DownloadPage(
             }
         }
 
+        AnimatedVisibility(
+            visible = !pendingSharedUrl.isNullOrBlank(),
+            enter = fadeIn() + expandVertically(),
+            exit = fadeOut() + shrinkVertically()
+        ) {
+            pendingSharedUrl?.let { nextUrl ->
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(colors.surfaceCard)
+                        .border(0.5.dp, colors.accentPrimary.copy(alpha = 0.45f), RoundedCornerShape(16.dp))
+                        .padding(14.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        Text(
+                            text = "New link shared",
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = colors.textPrimary
+                        )
+                        Text(
+                            text = extractFileName(nextUrl),
+                            fontSize = 12.sp,
+                            color = colors.textSecondary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    Surface(
+                        color = colors.accentPrimary,
+                        shape = RoundedCornerShape(50),
+                        modifier = Modifier.clickable(onClick = onReplaceWithShared)
+                    ) {
+                        Text(
+                            text = "Replace",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = Color.White,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
+                        )
+                    }
+                    Surface(
+                        color = colors.surfaceElevated,
+                        shape = RoundedCornerShape(50),
+                        modifier = Modifier.clickable(onClick = onDismissPendingShared)
+                    ) {
+                        Text(
+                            text = "Keep",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = colors.textSecondary,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp)
+                        )
+                    }
+                }
+            }
+        }
+
         ThroughputSparklineCard(
             status = state.status,
             combinedSpeed = state.totalSpeed,
@@ -265,15 +332,20 @@ fun DownloadPage(
             onToggleSpeedUnit = onToggleSpeedUnit
         )
 
+        val trimmedUrl = inputUrl.trim()
+        val isValidUrl = trimmedUrl.startsWith("http://", ignoreCase = true) ||
+            trimmedUrl.startsWith("https://", ignoreCase = true)
+
         UrlSourceCard(
             inputUrl = inputUrl,
             activeFileName = if (hasNewCompletedUrl) "" else state.fileName,
             savedLocationLabel = if (state.status == Status.COMPLETED && !hasNewCompletedUrl) state.savedLocationLabel else "",
             isEditable = isEditable,
+            showInvalidHint = trimmedUrl.isNotEmpty() && !isValidUrl,
             onUrlChange = onUrlChange,
             onPaste = onPaste,
             onClear = onClear,
-            onSubmitUrl = onToggleDownload
+            onSubmitUrl = { if (isValidUrl) onToggleDownload() }
         )
 
         val summaryInteraction = remember { MutableInteractionSource() }
@@ -348,7 +420,7 @@ fun DownloadPage(
 
         ActionControls(
             status = state.status,
-            canStart = inputUrl.isNotBlank(),
+            canStart = isValidUrl,
             hasNewCompletedUrl = hasNewCompletedUrl,
             onOpenFile = onOpenFile,
             onToggleDownload = onToggleDownload,
@@ -364,6 +436,7 @@ private fun UrlSourceCard(
     activeFileName: String,
     savedLocationLabel: String,
     isEditable: Boolean,
+    showInvalidHint: Boolean,
     onUrlChange: (String) -> Unit,
     onPaste: () -> Unit,
     onClear: () -> Unit,
@@ -473,7 +546,14 @@ private fun UrlSourceCard(
             )
         )
 
-        if (previewName != null) {
+        if (showInvalidHint) {
+            Text(
+                text = "Enter a valid http:// or https:// download link",
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Medium,
+                color = colors.accentPaused
+            )
+        } else if (previewName != null) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
