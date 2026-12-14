@@ -15,6 +15,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -26,9 +27,10 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -41,12 +43,8 @@ import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
@@ -70,6 +68,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -82,6 +81,10 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -102,6 +105,7 @@ import app.quicky.mobile.ui.components.ConnectionsTabIcon
 import app.quicky.mobile.ui.components.DownloadTabIcon
 import app.quicky.mobile.ui.components.HistoryTabIcon
 import app.quicky.mobile.ui.components.SettingsTabIcon
+import app.quicky.mobile.ui.components.rememberQuickyPressScale
 import app.quicky.mobile.ui.pages.ConnectionsPage
 import app.quicky.mobile.ui.pages.DownloadPage
 import app.quicky.mobile.ui.pages.HistoryPage
@@ -288,35 +292,67 @@ fun QuickyScreen(
 
     Scaffold(
         containerColor = colors.surfaceCanvas,
-        contentWindowInsets = WindowInsets.safeDrawing,
+        contentWindowInsets = WindowInsets.statusBars,
         bottomBar = {
-            Column(modifier = Modifier.background(colors.surfaceCard)) {
-                HorizontalDivider(
-                    thickness = 0.5.dp,
-                    color = colors.borderSubtle.copy(alpha = 0.5f)
-                )
-                NavigationBar(
-                    containerColor = colors.surfaceCard,
-                    tonalElevation = 0.dp
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .padding(horizontal = 20.dp, vertical = 10.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(50),
+                    color = colors.surfaceCard.copy(alpha = 0.96f),
+                    shadowElevation = 12.dp,
+                    border = BorderStroke(0.5.dp, colors.borderSubtle.copy(alpha = 0.65f)),
+                    modifier = Modifier.fillMaxWidth()
                 ) {
-                    QuickyTab.entries.forEach { tab ->
-                        val selected = currentTab == tab
-                        val iconTint = if (selected) colors.accentPrimary else colors.textSecondary
-                        NavigationBarItem(
-                            selected = selected,
-                            onClick = {
-                                if (currentTab != tab) {
-                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    currentTab = tab
-                                }
-                            },
-                            icon = {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 6.dp, vertical = 6.dp),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        QuickyTab.entries.forEach { tab ->
+                            val isSelected = currentTab == tab
+                            val tint = if (isSelected) colors.accentPrimary else colors.textSecondary
+                            val itemInteraction = remember { MutableInteractionSource() }
+                            val itemScale = rememberQuickyPressScale(itemInteraction)
+
+                            Column(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .scale(itemScale)
+                                    .clip(RoundedCornerShape(50))
+                                    .background(
+                                        if (isSelected) colors.accentPrimary.copy(alpha = 0.14f)
+                                        else Color.Transparent
+                                    )
+                                    .semantics {
+                                        role = Role.Tab
+                                        selected = isSelected
+                                    }
+                                    .clickable(
+                                        interactionSource = itemInteraction,
+                                        indication = null
+                                    ) {
+                                        if (currentTab != tab) {
+                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                            currentTab = tab
+                                        }
+                                    }
+                                    .padding(vertical = 7.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(3.dp)
+                            ) {
                                 val iconContent: @Composable () -> Unit = {
                                     when (tab) {
-                                        QuickyTab.DOWNLOAD -> DownloadTabIcon(iconTint, Modifier.size(22.dp))
-                                        QuickyTab.CONNECTIONS -> ConnectionsTabIcon(iconTint, Modifier.size(22.dp))
-                                        QuickyTab.HISTORY -> HistoryTabIcon(iconTint, Modifier.size(22.dp))
-                                        QuickyTab.SETTINGS -> SettingsTabIcon(iconTint, Modifier.size(22.dp))
+                                        QuickyTab.DOWNLOAD -> DownloadTabIcon(tint, Modifier.size(20.dp))
+                                        QuickyTab.CONNECTIONS -> ConnectionsTabIcon(tint, Modifier.size(20.dp))
+                                        QuickyTab.HISTORY -> HistoryTabIcon(tint, Modifier.size(20.dp))
+                                        QuickyTab.SETTINGS -> SettingsTabIcon(tint, Modifier.size(20.dp))
                                     }
                                 }
                                 if (tab == QuickyTab.HISTORY && history.isNotEmpty()) {
@@ -328,7 +364,7 @@ fun QuickyScreen(
                                             ) {
                                                 Text(
                                                     text = if (history.size > 99) "99+" else history.size.toString(),
-                                                    fontSize = 10.sp
+                                                    fontSize = 9.sp
                                                 )
                                             }
                                         }
@@ -338,23 +374,16 @@ fun QuickyScreen(
                                 } else {
                                     iconContent()
                                 }
-                            },
-                            label = {
                                 Text(
                                     text = tab.label,
-                                    fontSize = 11.sp,
-                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                                    maxLines = 1
+                                    fontSize = 10.sp,
+                                    fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                                    color = tint,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
-                            },
-                            colors = NavigationBarItemDefaults.colors(
-                                selectedIconColor = colors.accentPrimary,
-                                selectedTextColor = colors.accentPrimary,
-                                unselectedIconColor = colors.textSecondary,
-                                unselectedTextColor = colors.textSecondary,
-                                indicatorColor = colors.accentPrimary.copy(alpha = 0.14f)
-                            )
-                        )
+                            }
+                        }
                     }
                 }
             }
