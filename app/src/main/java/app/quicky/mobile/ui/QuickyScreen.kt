@@ -247,6 +247,7 @@ fun QuickyScreen(
                 }
                 pendingSharedUrl = null
                 inputUrl = trimmed
+                viewModel.prefetchMetadata(trimmed)
                 onSharedUrlConsumed()
             } else {
                 pendingSharedUrl = trimmed
@@ -445,6 +446,7 @@ fun QuickyScreen(
                                     viewModel.clearError()
                                 }
                                 inputUrl = trimmed
+                                viewModel.prefetchMetadata(trimmed)
                             }
                         },
                         onClear = {

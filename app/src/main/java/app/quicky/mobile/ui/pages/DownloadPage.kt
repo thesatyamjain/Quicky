@@ -344,6 +344,7 @@ fun DownloadPage(
             savedLocationLabel = if (state.status == Status.COMPLETED && !hasNewCompletedUrl) state.savedLocationLabel else "",
             isEditable = isEditable,
             showInvalidHint = trimmedUrl.isNotEmpty() && !isValidUrl,
+            isResolvingMeta = isEditable && isValidUrl && state.fileName.isBlank(),
             onUrlChange = onUrlChange,
             onPaste = onPaste,
             onClear = onClear,
@@ -440,6 +441,7 @@ private fun UrlSourceCard(
     savedLocationLabel: String,
     isEditable: Boolean,
     showInvalidHint: Boolean,
+    isResolvingMeta: Boolean,
     onUrlChange: (String) -> Unit,
     onPaste: () -> Unit,
     onClear: () -> Unit,
@@ -598,6 +600,14 @@ private fun UrlSourceCard(
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Medium,
                             color = colors.textSecondary,
+                            maxLines = 1
+                        )
+                    } else if (isResolvingMeta) {
+                        Text(
+                            text = "Checking file details...",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = colors.textTertiary,
                             maxLines = 1
                         )
                     }
