@@ -177,6 +177,7 @@ fun QuickyScreen(
     var wifi2Pass by remember { mutableStateOf("") }
     var wifi2Message by remember { mutableStateOf<String?>(null) }
     var showWifi2Password by remember { mutableStateOf(false) }
+    var isConnectingWifi2 by remember { mutableStateOf(false) }
     var hasLocationPermission by remember {
         mutableStateOf(
             ContextCompat.checkSelfPermission(
@@ -595,6 +596,7 @@ fun QuickyScreen(
                 ssid = wifi2Ssid,
                 passphrase = wifi2Pass,
                 showPassword = showWifi2Password,
+                isConnecting = isConnectingWifi2,
                 errorMessage = wifi2Message,
                 onRequestLocationPermission = {
                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -616,9 +618,12 @@ fun QuickyScreen(
                 onPassphraseChange = { wifi2Pass = it },
                 onToggleShowPassword = { showWifi2Password = !showWifi2Password },
                 onConnect = {
-                    if (wifi2Ssid.isNotBlank()) {
+                    if (wifi2Ssid.isNotBlank() && !isConnectingWifi2) {
                         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                        isConnectingWifi2 = true
+                        wifi2Message = null
                         viewModel.connectSecondaryWifi(wifi2Ssid.trim(), wifi2Pass) { ok, err ->
+                            isConnectingWifi2 = false
                             if (ok) {
                                 showWifiSheet = false
                             } else {
@@ -641,6 +646,7 @@ private fun SecondaryWifiSheetContent(
     ssid: String,
     passphrase: String,
     showPassword: Boolean,
+    isConnecting: Boolean,
     errorMessage: String?,
     onRequestLocationPermission: () -> Unit,
     onRefreshScan: () -> Unit,
@@ -933,7 +939,7 @@ private fun SecondaryWifiSheetContent(
 
             Button(
                 onClick = onConnect,
-                enabled = ssid.isNotBlank(),
+                enabled = ssid.isNotBlank() && !isConnecting,
                 modifier = Modifier
                     .weight(1.5f)
                     .height(48.dp),
@@ -946,7 +952,7 @@ private fun SecondaryWifiSheetContent(
                 )
             ) {
                 Text(
-                    text = "Connect",
+                    text = if (isConnecting) "Connecting..." else "Connect",
                     fontWeight = FontWeight.Bold
                 )
             }

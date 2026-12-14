@@ -372,26 +372,50 @@ fun DownloadPage(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Column(
+                modifier = Modifier.weight(1f).padding(end = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
                 Text(
                     text = "Connections",
                     fontSize = 13.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = colors.textPrimary
                 )
-                val activeNames = connectedInterfaces
-                    .filter { it !in disabledInterfaces }
-                    .joinToString(" • ") {
-                        when (it) {
-                            "WIFI" -> "Wi-Fi"
-                            "CELLULAR" -> "Mobile Data"
-                            "ETHERNET" -> "Ethernet"
-                            "WIFI_2" -> "2nd Wi-Fi"
-                            else -> it
+                val summaryText = if (state.status == Status.DOWNLOADING && metrics.isNotEmpty()) {
+                    metrics.entries
+                        .filter { it.key !in disabledInterfaces && (it.value.isActive || it.value.speedBps > 0L) }
+                        .joinToString(" • ") { (key, m) ->
+                            val label = when (key) {
+                                "WIFI" -> "Wi-Fi"
+                                "CELLULAR" -> "Mobile Data"
+                                "ETHERNET" -> "Ethernet"
+                                "WIFI_2" -> "2nd Wi-Fi"
+                                else -> key
+                            }
+                            val speedStr = if (useMegabits) {
+                                "%.1f Mb/s".format((m.speedBps * 8f) / 1_000_000f)
+                            } else {
+                                "%.1f MB/s".format(m.speedBps / (1024f * 1024f))
+                            }
+                            "$label $speedStr"
+                        }.ifBlank { "Connecting..." }
+                } else {
+                    val activeNames = connectedInterfaces
+                        .filter { it !in disabledInterfaces }
+                        .joinToString(" • ") {
+                            when (it) {
+                                "WIFI" -> "Wi-Fi"
+                                "CELLULAR" -> "Mobile Data"
+                                "ETHERNET" -> "Ethernet"
+                                "WIFI_2" -> "2nd Wi-Fi"
+                                else -> it
+                            }
                         }
-                    }
+                    if (enabledConnectedCount > 0) activeNames else "No active connections"
+                }
                 Text(
-                    text = if (enabledConnectedCount > 0) activeNames else "No active connections",
+                    text = summaryText,
                     fontSize = 12.sp,
                     color = colors.textSecondary,
                     maxLines = 1,
@@ -454,6 +478,53 @@ private fun UrlSourceCard(
             inputUrl.isNotBlank() -> extractFileName(inputUrl)
             else -> null
         }
+    }
+
+    if (!isEditable && previewName != null) {
+        val hostLabel = remember(inputUrl) {
+            runCatching { android.net.Uri.parse(inputUrl.trim()).host.orEmpty() }.getOrDefault("")
+        }
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(16.dp))
+                .background(colors.surfaceCard)
+                .let {
+                    if (!colors.isDark) it.border(0.5.dp, colors.borderSubtle.copy(alpha = 0.45f), RoundedCornerShape(16.dp))
+                    else it
+                }
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            FileGlyph(
+                tint = colors.accentPrimary,
+                modifier = Modifier.size(16.dp)
+            )
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                Text(
+                    text = previewName,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = colors.textPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                if (hostLabel.isNotBlank()) {
+                    Text(
+                        text = hostLabel,
+                        fontSize = 11.sp,
+                        color = colors.textSecondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+        }
+        return
     }
 
     Column(
