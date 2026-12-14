@@ -303,16 +303,34 @@ class DownloadRepository(
 fun extractFileName(url: String): String {
     return try {
         val uri = android.net.Uri.parse(url.trim())
-        val disposition = uri.getQueryParameter("response-content-disposition")
-        val fromDisp = disposition?.let {
-            Regex("""filename\*?=(?:UTF-8'')?"?([^";]+)"?""", RegexOption.IGNORE_CASE)
-                .find(it)?.groupValues?.getOrNull(1)
+        val dispParam = uri.getQueryParameter("response-content-disposition")
+            ?: uri.getQueryParameter("content-disposition")
+        val fromDisp = dispParam?.let { rawDisp ->
+            val decoded = runCatching { java.net.URLDecoder.decode(rawDisp, "UTF-8") }.getOrDefault(rawDisp)
+            Regex("""filename\*\s*=\s*(?:UTF-8|utf-8)?'[^']*'([^;\r\n]+)""", RegexOption.IGNORE_CASE)
+                .find(decoded)?.groupValues?.getOrNull(1)?.trim()?.removeSurrounding("\"")
+                ?: Regex("""filename\s*=\s*"?([^";\r\n]+)"?""", RegexOption.IGNORE_CASE)
+                    .find(decoded)?.groupValues?.getOrNull(1)?.trim()
         }
+        val fromQuery = listOf("filename", "file", "name", "title")
+            .firstNotNullOfOrNull { key -> uri.getQueryParameter(key)?.trim()?.takeIf { it.isNotBlank() } }
         val raw = fromDisp?.takeIf { it.isNotBlank() }
+            ?: fromQuery
             ?: uri.lastPathSegment?.takeIf { it.isNotBlank() }
             ?: "download.bin"
-        val safe = raw.replace(Regex("""[/\\:*?"<>|]"""), "_").take(120)
-        if (safe == "." || safe == "..") "download.bin" else safe
+        val sanitized = raw.replace(Regex("""[/\\:*?"<>|]"""), "_").trim()
+        val safe = if (sanitized.length > 120) {
+            val dot = sanitized.lastIndexOf('.')
+            if (dot in 1 until sanitized.length - 1 && sanitized.length - dot <= 12) {
+                val ext = sanitized.substring(dot)
+                sanitized.take(120 - ext.length) + ext
+            } else {
+                sanitized.take(120)
+            }
+        } else {
+            sanitized
+        }
+        if (safe.isBlank() || safe == "." || safe == "..") "download.bin" else safe
     } catch (_: Exception) {
         "download.bin"
     }

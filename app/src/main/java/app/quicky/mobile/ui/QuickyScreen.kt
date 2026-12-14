@@ -423,16 +423,28 @@ fun QuickyScreen(
                         etaText = etaText,
                         useMegabits = useMegabits,
                         onUrlChange = {
+                            if (state.status == Status.COMPLETED &&
+                                it.trim().startsWith("http", ignoreCase = true) &&
+                                it.trim() != state.sourceUrl.trim()
+                            ) {
+                                viewModel.resetForNewDownload()
+                            } else if (state.errorMessage != null) {
+                                viewModel.clearError()
+                            }
                             inputUrl = it
-                            if (state.errorMessage != null) viewModel.clearError()
                         },
                         onPaste = {
                             focusManager.clearFocus()
                             keyboardController?.hide()
                             clipboard.getText()?.text?.let { pasted ->
                                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                if (state.errorMessage != null) viewModel.clearError()
-                                inputUrl = pasted.trim()
+                                val trimmed = pasted.trim()
+                                if (state.status == Status.COMPLETED && trimmed != state.sourceUrl.trim()) {
+                                    viewModel.resetForNewDownload()
+                                } else if (state.errorMessage != null) {
+                                    viewModel.clearError()
+                                }
+                                inputUrl = trimmed
                             }
                         },
                         onClear = {

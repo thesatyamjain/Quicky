@@ -70,6 +70,7 @@ import app.quicky.mobile.ui.components.FileGlyph
 import app.quicky.mobile.ui.components.OpenExternalGlyph
 import app.quicky.mobile.ui.components.OtaUpdateBanner
 import app.quicky.mobile.ui.components.ThroughputSparklineCard
+import app.quicky.mobile.ui.components.formatHistoryBytes
 import app.quicky.mobile.ui.components.rememberQuickyPressScale
 import app.quicky.mobile.ui.theme.QuickyTheme
 
@@ -339,6 +340,7 @@ fun DownloadPage(
         UrlSourceCard(
             inputUrl = inputUrl,
             activeFileName = if (hasNewCompletedUrl) "" else state.fileName,
+            previewTotalBytes = if (hasNewCompletedUrl) 0L else state.totalBytes,
             savedLocationLabel = if (state.status == Status.COMPLETED && !hasNewCompletedUrl) state.savedLocationLabel else "",
             isEditable = isEditable,
             showInvalidHint = trimmedUrl.isNotEmpty() && !isValidUrl,
@@ -434,6 +436,7 @@ fun DownloadPage(
 private fun UrlSourceCard(
     inputUrl: String,
     activeFileName: String,
+    previewTotalBytes: Long,
     savedLocationLabel: String,
     isEditable: Boolean,
     showInvalidHint: Boolean,
@@ -588,6 +591,14 @@ private fun UrlSourceCard(
                             color = colors.accentActive,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
+                        )
+                    } else if (previewTotalBytes > 0L) {
+                        Text(
+                            text = formatHistoryBytes(previewTotalBytes),
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = colors.textSecondary,
+                            maxLines = 1
                         )
                     }
                 }
