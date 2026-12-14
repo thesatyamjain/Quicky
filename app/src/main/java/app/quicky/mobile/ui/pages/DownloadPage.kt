@@ -267,8 +267,8 @@ fun DownloadPage(
 
         UrlSourceCard(
             inputUrl = inputUrl,
-            activeFileName = state.fileName,
-            savedLocationLabel = if (state.status == Status.COMPLETED) state.savedLocationLabel else "",
+            activeFileName = if (hasNewCompletedUrl) "" else state.fileName,
+            savedLocationLabel = if (state.status == Status.COMPLETED && !hasNewCompletedUrl) state.savedLocationLabel else "",
             isEditable = isEditable,
             onUrlChange = onUrlChange,
             onPaste = onPaste,

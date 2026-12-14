@@ -238,7 +238,11 @@ fun QuickyScreen(
         if (!sharedUrl.isNullOrBlank()) {
             currentTab = QuickyTab.DOWNLOAD
             if (isEditable) {
-                inputUrl = sharedUrl.trim()
+                val trimmed = sharedUrl.trim()
+                if (state.status == Status.COMPLETED && trimmed != state.sourceUrl.trim()) {
+                    viewModel.resetForNewDownload()
+                }
+                inputUrl = trimmed
                 onSharedUrlConsumed()
             }
         }
